@@ -1140,6 +1140,11 @@
     <string name="mushaf_cd_uncover">Show the text</string>
     <string name="mushaf_cover_hint">Tap a verse to reveal it</string>
     <string name="mushaf_cover_again">Cover all</string>
+    <string name="mushaf_cover_title">Recite from memory</string>
+    <plurals name="mushaf_cover_shown">
+        <item quantity="one">%d verse shown</item>
+        <item quantity="other">%d verses shown</item>
+    </plurals>
     <string name="mushaf_cd_hide_bars">Hide the bars</string>
     <string name="mushaf_cd_show_bars">Show the bars</string>
     <string name="mushaf_menu_book_view">Book view</string>

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.luminance
@@ -177,7 +176,6 @@ private val BAR_BUTTON = 44.dp
 
 // The page colours follow the reading theme (see MushafTheme), so night reading gets a dark page.
 private val MushafParchment: Color   @Composable get() = LocalMushafColors.current.bg
-private val MushafHeaderScrim: Color @Composable get() = LocalMushafColors.current.scrim
 private val MushafInk: Color         @Composable get() = LocalMushafColors.current.ink
 private val MushafInkMuted: Color    @Composable get() = LocalMushafColors.current.muted
 private val MushafSpineLine: Color   @Composable get() = LocalMushafColors.current.spine
@@ -928,43 +926,15 @@ fun MushafViewerScreen(
             }
         }
 
-        // While the text is covered a bar stays at the bottom: what to do, and the way out. It can be tucked away
-        // with everything else; it comes back with the capsules.
+        // While the text is covered a glass pill stays at the bottom (MushafCoverBar): what to do, and the way out. It can
+        // be tucked away with everything else; it comes back with the capsules.
         val coverBarShown = coverOn && (!coverBarsHidden || showHeader)
-        if (coverBarShown) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(MushafHeaderScrim)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(if (revealSteps) R.string.mushaf_cover_hint_steps else R.string.mushaf_cover_hint),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MushafInkMuted,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { coverAgain() }) { Text(stringResource(R.string.mushaf_cover_again)) }
-                TextButton(onClick = { coverOn = false; coverAgain() }) { Text(stringResource(R.string.mushaf_cd_uncover)) }
-                IconButton(onClick = { coverBarsHidden = true; showHeader = false }) {
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.mushaf_cd_hide_bars),
-                        tint = MushafInkMuted
-                    )
-                }
-            }
-        }
 
         // The bottom: the tools while the bar is up, and the player card while a recitation is under way.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(bottom = if (coverBarShown) 48.dp else 0.dp)
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = if (compactBars) 4.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1006,6 +976,24 @@ fun MushafViewerScreen(
                 onBreak = onOpenLanterns,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
             )
+            AnimatedVisibility(
+                visible = coverBarShown,
+                enter   = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+                exit    = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
+            ) {
+                MushafCoverBar(
+                    backdrop   = backdrop,
+                    colors     = colors,
+                    hint       = stringResource(if (revealSteps) R.string.mushaf_cover_hint_steps else R.string.mushaf_cover_hint),
+                    shownCount = (revealed + partial.keys).size,
+                    onCoverAll = { coverAgain() },
+                    onEnd      = { coverOn = false; coverAgain() },
+                    onTuck     = { coverBarsHidden = true; showHeader = false },
+                    modifier   = if (compactBars) Modifier.padding(bottom = 4.dp)
+                                 else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (showHeader) 8.dp else 0.dp),
+                    compact    = compactBars
+                )
+            }
             AnimatedVisibility(
                 visible  = showHeader,
                 enter    = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),

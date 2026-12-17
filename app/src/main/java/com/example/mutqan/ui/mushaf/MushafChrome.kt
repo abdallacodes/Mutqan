@@ -1,5 +1,6 @@
 package com.example.mutqan.ui.mushaf
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -12,12 +13,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -308,6 +316,108 @@ internal fun MushafToolCapsule(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * While the text is covered, a glass pill over the bottom of the page: the mode's mark, what to do (or, once verses are
+ * shown, how many), a button to cover them all again (only when there is something to cover), the way out, and one
+ * that tucks it away. [compact] is for a screen held sideways: one line, no hint, only as wide as it needs.
+ */
+@Composable
+internal fun MushafCoverBar(
+    backdrop: GlassBackdrop,
+    colors: MushafColors,
+    hint: String,
+    shownCount: Int,
+    onCoverAll: () -> Unit,
+    onEnd: () -> Unit,
+    onTuck: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val accent = accentOn(colors)
+    val height = if (compact) COMPACT_HEIGHT else 40.dp
+    val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 26.dp)
+    MushafGlass(backdrop, colors, shape, if (compact) modifier.widthIn(max = 520.dp) else modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .then(if (compact) Modifier else Modifier.fillMaxWidth())
+                .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 28.dp else 32.dp)
+                    .background(accent.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(
+                modifier = Modifier.then(if (compact) Modifier.weight(1f, fill = false) else Modifier.weight(1f)),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (shownCount == 0) stringResource(R.string.mushaf_cover_title)
+                    else pluralStringResource(R.plurals.mushaf_cover_shown, shownCount, shownCount),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!compact) {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.muted,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (shownCount > 0) {
+                IconButton(onClick = onCoverAll, modifier = Modifier.size(height)) {
+                    Icon(
+                        imageVector = Icons.Filled.Replay,
+                        contentDescription = stringResource(R.string.mushaf_cover_again),
+                        tint = colors.ink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            val endDescription = stringResource(R.string.mushaf_cd_uncover)
+            Row(
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .heightIn(min = if (compact) 32.dp else 36.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f))
+                    .clickable(role = Role.Button, onClick = onEnd)
+                    .semantics { contentDescription = endDescription }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Filled.Visibility, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                Text(
+                    text = stringResource(R.string.mushaf_tool_uncover),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    maxLines = 1
+                )
+            }
+            IconButton(onClick = onTuck, modifier = Modifier.size(height)) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.mushaf_cd_hide_bars),
+                    tint = colors.muted
+                )
             }
         }
     }

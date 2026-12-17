@@ -1284,6 +1284,15 @@
     <string name="mushaf_cd_uncover">إظهار النص</string>
     <string name="mushaf_cover_hint">اضغط على آية لإظهارها</string>
     <string name="mushaf_cover_again">أخفِ الكل</string>
+    <string name="mushaf_cover_title">سمِّع من حفظك</string>
+    <plurals name="mushaf_cover_shown">
+        <item quantity="zero">لم تُكشف آية</item>
+        <item quantity="one">كُشفت آية واحدة</item>
+        <item quantity="two">كُشفت آيتان</item>
+        <item quantity="few">كُشفت %d آيات</item>
+        <item quantity="many">كُشفت %d آية</item>
+        <item quantity="other">كُشفت %d آية</item>
+    </plurals>
     <string name="mushaf_cd_hide_bars">إخفاء الأشرطة</string>
     <string name="mushaf_cd_show_bars">إظهار الأشرطة</string>
     <string name="mushaf_menu_book_view">عرض ككتاب</string>
