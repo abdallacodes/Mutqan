@@ -52,7 +52,7 @@ import androidx.compose.ui.graphics.luminance
  * Covers the words of a page for reciting from memory: every ayah is drawn as grey bars in place of its words
  * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it, or the word itself is
  * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
- * with [reviewTint], whether shown or still covered. While the page is recited the bar of [hereWord], the word being said,
+ * with [reviewTint], whether shown or still covered, those also in [unsureWords] paler. While the page is recited the bar of [hereWord], the word being said,
  * stands out in the colour [placeTint]; where nothing is uncovered the bars of [saidWords] take that colour too, paler.
  */
 class PageCover(
@@ -60,6 +60,7 @@ class PageCover(
     val partial: Map<Int, PartialReveal> = emptyMap(),
     val shownWords: Set<Int> = emptySet(),
     val reviewWords: Set<Int> = emptySet(),
+    val unsureWords: Set<Int> = emptySet(),
     val reviewTint: Color = Color.Transparent,
     val saidWords: Set<Int> = emptySet(),
     val hereWord: Int = 0,
@@ -302,11 +303,12 @@ private fun PageCanvas(
         }
 
         if (cover != null && cover.reviewWords.isNotEmpty()) {
+            val unsure = cover.reviewTint.copy(alpha = cover.reviewTint.alpha * UNSURE_SHARE)
             for (placed in g.lines) {
                 for (word in placed.words) {
                     if (word.wordId !in cover.reviewWords) continue
                     drawRoundRect(
-                        color        = cover.reviewTint,
+                        color        = if (word.wordId in cover.unsureWords) unsure else cover.reviewTint,
                         topLeft      = Offset(word.x, placed.centerY - g.lineHeight * 0.44f),
                         size         = Size(word.width, g.lineHeight * 0.88f),
                         cornerRadius = CornerRadius(g.lineHeight * 0.12f)
@@ -385,6 +387,9 @@ private const val BASMALLAH_INK = 0.65f
 private const val COVER_BAR = 0.34f
 private const val HERE_BAR = 0.62f
 private const val SAID_BAR_ALPHA = 0.45f
+
+/** How much of the review tint a word has that is not surely one to look at. */
+private const val UNSURE_SHARE = 0.5f
 
 // The pointed panel in the banner, in 1/1024 em of the banner's font: 762 high and about 3400 wide where it is level.
 private const val PANEL_HEIGHT = 762f

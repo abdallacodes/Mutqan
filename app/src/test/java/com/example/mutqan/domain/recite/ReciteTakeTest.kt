@@ -114,7 +114,8 @@ class ReciteTakeTest {
         val five = four.hear(Heard.Place(WordAt(2, 3, 2), WordAt(2, 3, 2)))
         assertEquals("the fifth shows them all, also those the listener named before", start.read + (13..18), five.read)
         assertEquals(18, five.at)
-        assertEquals("what was passed over on the way is noted", listOf(ReviewItem(ReviewKind.MISSED, 5, 11)), five.review)
+        val gap = listOf(ReviewItem(ReviewKind.MISSED, 5, 11, Certainty.LIKELY))
+        assertEquals("what was passed over on the way is noted", gap, five.hear(time(0)).hear(time(2500)).review)
         val unclear = four.hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 2), off = 0.3))
         assertEquals("heard badly, it takes more", start.read, unclear.read)
     }
@@ -159,14 +160,29 @@ class ReciteTakeTest {
     @Test
     fun `a word the reader went past unheard is noted, though the listener says nothing sure of it`() {
         val start = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1))
-        val missed = start.hear(place(2, 1, 3)).hear(place(2, 1, 3, 4))
-        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 9, 9)), missed.review)
+        val new = start.hear(place(2, 1, 3)).hear(place(2, 1, 3, 4)).hear(time(0))
+        assertTrue("the listener may still say otherwise", new.hear(time(2400)).review.isEmpty())
+        val missed = new.hear(time(2500))
+        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 9, 9, Certainty.LIKELY)), missed.review)
+        assertEquals("nobody is told", null, missed.newsSince(new))
         // Heard on the emulator: the listener suspects a wrong word there and drops it as uncertain.
         val other = start.hear(place(2, 4, 2)).hear(doubt(WordAt(2, 1, 2), sure = false))
-            .hear(doubt(WordAt(2, 1, 2), sure = false, over = true)).hear(place(2, 1, 3, 4))
-        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 9, 9)), other.review)
-        assertEquals("one place, one note", listOf(ReviewItem(ReviewKind.EXTRA, 9, 9)), missed.hear(doubt(WordAt(2, 1, 2), ReviewKind.EXTRA)).review)
+            .hear(doubt(WordAt(2, 1, 2), sure = false, over = true)).hear(place(2, 1, 3, 4)).hear(time(0)).hear(time(2500))
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 9, 9, Certainty.LIKELY)), other.review)
+        val confirmed = missed.hear(doubt(WordAt(2, 1, 2), ReviewKind.EXTRA))
+        assertEquals("one place, one note", listOf(ReviewItem(ReviewKind.EXTRA, 9, 9)), confirmed.review)
+        assertEquals("told now that the listener says so too", confirmed.review.single(), confirmed.newsSince(missed))
         assertTrue("said after all", missed.hear(place(2, 1, 2)).review.isEmpty())
+    }
+
+    @Test
+    fun `a gap goes when the listener doubted it too and thinks better of it`() {
+        val gap = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1), place(2, 1, 3), place(2, 1, 3, 4), time(0), time(2500))
+        fun dropped(at: WordAt, kind: ReviewKind = ReviewKind.MISSED) = gap.hear(doubt(at, kind, sure = false, over = true)).review
+        assertTrue(dropped(WordAt(2, 1, 2)).isEmpty())
+        assertTrue("it may place it a word or two aside", dropped(WordAt(2, 1, 4)).isEmpty())
+        assertEquals("elsewhere", 1, dropped(WordAt(2, 2, 2)).size)
+        assertEquals("of another kind", 1, dropped(WordAt(2, 1, 2), ReviewKind.EXTRA).size)
     }
 
     @Test
@@ -238,28 +254,44 @@ class ReciteTakeTest {
     fun `a reader who says another word and stops is shown the word due, still covered`() {
         assertTrue("the listener may think better of it", take(*stuck, time(1600)).review.isEmpty())
         val t = take(*stuck, time(1700))
-        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 10, 10)), t.review)
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 10, 10, Certainty.PASSING)), t.review)
         assertEquals(setOf(8, 9), t.read)
+        assertEquals("the page is drawn again only when something shows", t, t.hear(time(2900)))
+        assertEquals("and nobody is told yet", null, t.newsSince(take(*stuck)))
+        assertEquals(setOf(10), t.unsureWords)
+        val sure = t.hear(time(3000))
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 10, 10)), sure.review)
+        assertEquals(sure.review.single(), sure.newsSince(t))
+        assertTrue(sure.unsureWords.isEmpty())
     }
 
     @Test
     fun `the mark goes when the word is said, and stays while the reader comes to it again`() {
-        val marked = take(*stuck, time(1700))
+        val marked = take(*stuck, time(1700), time(3000))
         assertTrue(marked.hear(place(2, 1, 1, 3)).review.isEmpty())
         assertEquals("the last word again", listOf(10), marked.hear(place(2, 1, 1, 2)).review.map { it.firstWordId })
         val later = take(place(2, 1, 1, 4), place(2, 2, 1), place(1, 2, 2), time(1000), time(1700))
         assertEquals(listOf(14), later.review.map { it.firstWordId })
-        val again = later.hear(place(2, 1, 1, 4))
+        assertTrue("a passing one goes", later.hear(place(2, 1, 1, 4)).review.isEmpty())
+        val again = later.hear(time(3000)).hear(place(2, 1, 1, 4))
         assertEquals(11, again.at)
         assertEquals(listOf(14), again.review.map { it.firstWordId })
         assertTrue(again.hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 2))).review.isEmpty())
     }
 
     @Test
+    fun `the tint stays as the reader goes on past the word`() {
+        val on = take(*stuck, time(1700), place(2, 1, 4), Heard.Place(WordAt(2, 1, 4), WordAt(2, 2, 1)))
+        assertEquals(13, on.at)
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 10, 10, Certainty.PASSING)), on.review)
+        assertEquals(listOf(Certainty.LIKELY), on.hear(time(2000)).hear(time(4500)).review.map { it.certainty })
+    }
+
+    @Test
     fun `where a verse begins the mark waits longer, and after a surah's end none comes`() {
         val verse = arrayOf(place(2, 1, 1, 4), place(1, 2, 2), time(1000))
         assertTrue(take(*verse, time(3900)).review.isEmpty())
-        assertEquals(listOf(13), take(*verse, time(4000)).review.map { it.firstWordId })
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 13, 13)), take(*verse, time(4000)).review)
         assertTrue(take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 3, 3), time(1000), time(9000, 9000)).review.isEmpty())
     }
 
@@ -293,8 +325,12 @@ class ReciteTakeTest {
         val t = take(place(2, 1, 1, 2), doubt(word, sure = false), time(1000))
         assertEquals(listOf(10), t.hear(time(1700)).review.map { it.firstWordId })
         assertTrue(t.hear(doubt(word, sure = false, over = true)).hear(time(1700)).review.isEmpty())
-        val marked = t.hear(time(1700)).hear(doubt(word, sure = false, over = true))
-        assertEquals("once shown it waits for the word", listOf(10), marked.review.map { it.firstWordId })
+        val back = doubt(word, sure = false, over = true)
+        val calmed = t.hear(time(1700)).hear(back)
+        assertEquals("tinted, it stays, and nobody is told", listOf(Certainty.PASSING), calmed.hear(time(9000)).review.map { it.certainty })
+        val again = calmed.hear(doubt(word, sure = false, id = "b")).hear(time(9000))
+        assertEquals("unless something else is heard again", listOf(Certainty.SURE), again.hear(time(11_000)).review.map { it.certainty })
+        assertEquals("once told it waits for the word", listOf(10), t.hear(time(1700)).hear(time(3000)).hear(back).review.map { it.firstWordId })
     }
 
     @Test

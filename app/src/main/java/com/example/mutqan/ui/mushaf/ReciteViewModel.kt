@@ -114,7 +114,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Listens from the first of the [pages] in view on. [covered]: no word is shown as it is said. [buzz], [knock]: how the
-     * phone tells of a wrong word, as soon as the next one begins.
+     * phone tells of a place to look at again, once its mark has held.
      */
     fun start(pages: List<Int>, covered: Boolean, buzz: Boolean, knock: Boolean) {
         if (job?.isActive == true) return
@@ -203,10 +203,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, of: Listening, mine: Int): ReciteStop? {
-        val policy = if (buzzes || knocks) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
         var take = ReciteTake(ids)
         var part = 0
-        var session = session(surah, fromAyah, policy)
+        var session = session(surah, fromAyah)
         var stopped: ReciteStop? = null
         try {
             // A scope of its own, so a microphone that fails is an error to show, not a crash.
@@ -240,7 +239,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                     if (surah != 0) {
                         chosen = 0
                         if (take.at == 0) {
-                            changeTo(session(surah, of.begins[surah] ?: 1, policy))
+                            changeTo(session(surah, of.begins[surah] ?: 1))
                             hearAgain()
                         }
                     }
@@ -253,7 +252,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         if (verse != null) {
                             // A listening of its own again. The last moments were of the other place, so it is not given them.
-                            changeTo(session(verse.surah, verse.ayah, policy))
+                            changeTo(session(verse.surah, verse.ayah))
                             recent.clear()
                             take = take.backAt(word)
                             of.log.follow(take)
@@ -272,7 +271,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                         // From the verse the reader went on in: told of the whole surah, it takes those before for left out.
                         val went = ids.ayahOf(take.went)
                         val from = if (take.went <= take.at && quran.ayahIndex.surahOf(went) == here) quran.ayahIndex.ayahOf(went) else 1
-                        val next = session(here, from, policy)
+                        val next = session(here, from)
                         take = heard(of, take, session.end().mapNotNull { heardOf(it, part) })
                         changeTo(next)
                         hearAgain()
@@ -294,9 +293,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         return stopped
     }
 
-    private suspend fun session(surah: Int, fromAyah: Int, policy: SessionPolicy?): TilawaSession {
+    private suspend fun session(surah: Int, fromAyah: Int): TilawaSession {
         val last = withContext(Dispatchers.IO) { quran.surah(surah)?.versesCount } ?: fromAyah
-        return ReciteEngine.start(getApplication(), Passage(surah, fromAyah, last), policy)
+        return ReciteEngine.start(getApplication(), Passage(surah, fromAyah, last), POLICY)
     }
 
     private suspend fun heard(of: Listening, before: ReciteTake, told: List<Heard>): ReciteTake {
@@ -345,6 +344,14 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val TAG = "Recite"
+        /**
+         * The listener decides about a word once the next is said, and about one left out two words on: it then takes about a
+         * second instead of six. The app's own rules are measured with this (`ReciteReplayTest`).
+         */
+        val POLICY = SessionPolicy(
+            confirm = SessionPolicy.Confirm.AfterNextWord,
+            extra = mapOf("confirmOmission" to mapOf("afterWords" to 2))
+        )
         /** The last 5 seconds of sound, for the start of the next surah. */
         const val KEPT_PIECES = 50
         /** Nothing recited for this long: the microphone is not left open. */

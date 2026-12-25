@@ -93,8 +93,25 @@ enum class ReviewKind(val code: Int) {
     }
 }
 
+/** How far a mark can be trusted. */
+enum class Certainty {
+    /** Something else was heard a moment ago. It is tinted, and may go again: it is not kept, and nobody is told. */
+    PASSING,
+    /** A gap the app saw, of which the listener says nothing. It is kept, but the phone stays quiet. */
+    LIKELY,
+    /** It has stood for a while, or the listener confirmed it: the reader is told. */
+    SURE
+}
+
 /** What to look at again: the words [firstWordId] to [lastWordId]. */
-data class ReviewItem(val kind: ReviewKind, val firstWordId: Int, val lastWordId: Int) {
+data class ReviewItem(
+    val kind: ReviewKind,
+    val firstWordId: Int,
+    val lastWordId: Int,
+    val certainty: Certainty = Certainty.SURE
+) {
+    val sure: Boolean get() = certainty == Certainty.SURE
+
     fun touches(other: ReviewItem): Boolean = firstWordId <= other.lastWordId && other.firstWordId <= lastWordId
 }
 
@@ -175,6 +192,11 @@ sealed interface Heard {
  * others, would be told nothing; so the word due is marked once something else has been heard for a moment ([Slip]), and the
  * mark goes when that word is said.
  *
+ * What is seen so quickly is often wrong: of 28 such marks in faultless recitation the listener itself held 1. So the place
+ * is only tinted at first. The reader is told ([Certainty.SURE]) once it has stood for [SURE_MS] or the listener confirms it.
+ * When the listener takes its doubt back that clock stops, but the tint stays until the word is said or passed over: it often
+ * comes back to its doubt a moment later, and a mark that blinks is worse than one that waits.
+ *
  * Many end with «صدق الله العظيم», wherever they stop. To the listener that is a wrong start of the next verse, which the
  * reader never began: it leaves no mark there.
  */
@@ -217,14 +239,41 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
      */
     private data class Rest(val since: Long? = null, val quiet: Boolean = false)
 
-    /** [own]: not the listener's, but a gap seen here. */
-    private class Doubted(val kind: ReviewKind, val word: Int, val sure: Boolean, val own: Boolean = false)
+    /**
+     * [own]: not the listener's, but a gap seen here, first at [since] (null until told), which counts once it has [stood] for
+     * [GAP_MS]. [tinted]: something else had been heard at its first word, so that one was tinted already.
+     */
+    private data class Doubted(
+        val kind: ReviewKind,
+        val word: Int,
+        val sure: Boolean,
+        val own: Boolean = false,
+        val since: Long? = null,
+        val stood: Boolean = false,
+        val tinted: Boolean = false
+    ) {
+        val shows: Boolean get() = sure || stood || tinted
+        val certainty: Certainty get() = if (sure) Certainty.SURE else if (stood) Certainty.LIKELY else Certainty.PASSING
+    }
 
     /** How well the stretch from [start] fitted when last heard: [off] in words, and how many times running it got no worse. */
     private class Fit(val start: Int, val words: Int, val off: Double, val worse: Double, val steady: Int)
 
-    /** Something else was heard where [word] was due, first at [since] (null until told); [doubt]: only the listener's suspicion says so. */
-    private data class Slip(val word: Int, val doubt: String?, val since: Long? = null, val shown: Boolean = false)
+    /**
+     * Something else was heard where [word] was due, first at [since] (null until told); [doubt]: only the listener's suspicion
+     * says so. [calmed]: it was tinted, and then the listener took its suspicion back.
+     */
+    private data class Slip(
+        val word: Int,
+        val doubt: String?,
+        val since: Long? = null,
+        val shown: Boolean = false,
+        val sure: Boolean = false,
+        val calmed: Boolean = false
+    ) {
+        /** The listener thinks better of it: not to be told, unless something else is heard there again. */
+        fun takenBack(): Slip? = if (sure) this else if (shown) copy(doubt = null, since = null, calmed = true) else null
+    }
 
     constructor(ids: WordIds) : this(ids, Now())
 
@@ -259,37 +308,42 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     val review: List<ReviewItem> by lazy {
         buildList {
             val furthest = read.maxOrNull() ?: 0
-            val slip = now.slip?.takeIf { it.shown }?.let { Doubted(ReviewKind.OTHER, it.word, sure = true, own = true) }
-            val sure = (now.doubts.values + listOfNotNull(slip)).filter { it.sure && !(it.own && it.word in read) && cameTo(it.word) }
+            val slip = now.slip?.takeIf { it.shown }?.let { Doubted(ReviewKind.OTHER, it.word, it.sure, own = true) }
+            val marks = (now.doubts.values.filter { it.shows } + listOfNotNull(slip))
+                .filter { !(it.own && it.word in read) && cameTo(it.word) }
             val ends = HashMap<ReviewKind, Int>()
-            for (d in sure.sortedWith(compareBy({ it.word }, { it.kind }))) {
+            for (d in marks.sortedWith(compareBy({ it.word }, { -it.certainty.ordinal }, { it.kind }))) {
                 val end = if (d.kind == ReviewKind.MISSED || d.own && d !== slip) gapEnd(d.word, furthest) else d.word
                 // The listener's own word on it says more.
-                if (d.own && sure.any { !it.own && it.word in d.word..end }) continue
+                if (d.own && marks.any { !it.own && it.word in d.word..end }) continue
                 // Two doubts within one gap are the one gap.
                 if (d.word <= (ends[d.kind] ?: 0)) continue
                 ends[d.kind] = end
                 // So much was not forgotten: the reader went on elsewhere, and left the order at its first word.
-                add(ReviewItem(d.kind, d.word, if (ids.count(d.word..end) > LEAP) d.word else end))
+                add(ReviewItem(d.kind, d.word, if (ids.count(d.word..end) > LEAP) d.word else end, d.certainty))
             }
         }
     }
 
     /**
-     * The latest of [review] that was not there [before]. The same place may be told of in other words a moment later (its
-     * gap grows, the listener says more): that is not news.
+     * The latest of [review] that is sure, and was not [before]. The same place may be told of in other words a moment later
+     * (its gap grows, the listener says more): that is not news.
      */
-    fun newsSince(before: ReciteTake): ReviewItem? = review.lastOrNull { item -> before.review.none { it.touches(item) } }
+    fun newsSince(before: ReciteTake): ReviewItem? =
+        review.lastOrNull { item -> item.sure && before.review.none { it.sure && it.touches(item) } }
 
-    /** The words of [review], for marking them on the page. */
+    /** The words of [review], for marking them on the page; [unsureWords] are those nobody was told of. */
     val reviewWords: Set<Int> by lazy { review.flatMapTo(HashSet()) { it.firstWordId..it.lastWordId } }
+    val unsureWords: Set<Int> by lazy {
+        reviewWords - review.filter { it.sure }.flatMapTo(HashSet()) { it.firstWordId..it.lastWordId }
+    }
 
     val wordsRead: Int by lazy { read.count { !ids.isMarker(it) } }
 
     fun hear(heard: Heard): ReciteTake = when (heard) {
         is Heard.Place -> reach(heard)
         is Heard.Doubt -> doubt(heard)
-        is Heard.Time -> finished(heard).rested(heard).passed(heard)
+        is Heard.Time -> finished(heard).rested(heard).passed(heard).stood(heard)
     }
 
     /** Nothing more will be heard: the word being said is taken as finished. */
@@ -348,8 +402,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             return with(if (fit.worse >= MISFIT) heard.copy(slip = slipped()) else heard)
         }
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
-        // A mark stays until its word is said, also when the reader goes back to come to it again.
-        val slip = now.slip?.takeIf { to == at || it.shown && inOrder && it.word !in from..end }
+        // A sure mark stays until its word is said, also when the reader goes back to come to it again.
+        val slip = now.slip?.takeIf { to == at || it.sure && inOrder && it.word !in from..end }
         // One that was shown already does not go away for being said again.
         val saying = if (to == at && to in kept) now.saying else if (to in kept) 0 else to
         val on = heard.copy(
@@ -360,7 +414,10 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val shown = now.doubts.values.fold(kept) { shown, d -> if (d.word >= now.stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
         val noted = if (gap == 0) now.doubts
-        else now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = true, own = true))
+        else {
+            val tinted = now.slip?.let { it.shown && it.word == gap } == true
+            now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = false, own = true, tinted = tinted))
+        }
         return with((if (gap == 0) on.moved(from) else on).copy(read = shown + (from..end), doubts = noted, stretch = from))
     }
 
@@ -384,8 +441,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val saidBefore = d.kind == ReviewKind.MISSED && word in now.done
         if ((now.rest != null || saidBefore) && d.id !in now.doubts) return with(now.copy(past = now.past + d.id))
         if (d.over || word == 0 || word < now.earliest) {
-            val slip = now.slip?.takeUnless { it.doubt == d.id && !it.shown }
-            return if (d.id in now.doubts || slip !== now.slip) with(now.copy(doubts = now.doubts - d.id, slip = slip)) else this
+            val slip = now.slip?.let { if (it.doubt == d.id || it.word == word) it.takenBack() else it }
+            val gaps = if (d.over && d.kind == ReviewKind.MISSED && word != 0) gapsAt(word) else emptySet()
+            return if (d.id in now.doubts || slip != now.slip || gaps.isNotEmpty()) {
+                with(now.copy(doubts = now.doubts - d.id - gaps, slip = slip))
+            } else this
         }
         val sureBefore = now.doubts[d.id]?.sure == true
         val doubted = Doubted(d.kind, word, d.sure || sureBefore)
@@ -396,6 +456,12 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
                 slip = if (at != 0 && word == ids.after(at)) slipped(d.id) else now.slip
             )
         )
+    }
+
+    /** The gaps seen here around [word]. The listener, who doubted it too and thought better of it, may place it a word or two aside. */
+    private fun gapsAt(word: Int): Set<String> {
+        val furthest = read.maxOrNull() ?: 0
+        return now.doubts.filterValues { it.own && word in it.word - BESIDE..gapEnd(it.word, furthest) + BESIDE }.keys
     }
 
     /** The reader has ended after a verse: what the listener made of their closing words in the next one was not recited. */
@@ -429,6 +495,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val before = now.slip
         if (at == 0 || ids.endsSurah(at)) return null
         if (before?.word != ids.after(at)) return Slip(ids.after(at), doubt)
+        if (before.calmed) return before.copy(doubt = doubt, calmed = false)
         return if (doubt == null && before.doubt != null) before.copy(doubt = null) else before
     }
 
@@ -456,22 +523,33 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** The same take for as long as nothing shows, since this comes with every piece of sound. */
     private fun passed(time: Heard.Time): ReciteTake {
-        if (at == 0 || now.rest != null || now.closed != 0 || now.slip?.shown == true) return this
+        if (at == 0 || now.rest != null || now.closed != 0 || now.slip?.sure == true) return this
         val slip = now.slip
         val voice = now.voice
-        if (voice == null || slip != null && slip.since == null) {
-            return with(now.copy(voice = voice ?: time.voicedMs, slip = slip?.copy(since = slip.since ?: time.ms)))
+        if (voice == null || slip != null && slip.since == null && !slip.calmed) {
+            val since = slip?.since ?: time.ms.takeUnless { slip?.calmed == true }
+            return with(now.copy(voice = voice ?: time.voicedMs, slip = slip?.copy(since = since)))
         }
-        val since = slip?.since
+        val stood = slip?.since?.let { time.ms - it } ?: 0
+        val stuck = time.voicedMs - voice >= STUCK_MS
         val wait = if (ids.isFirst(ids.after(at))) SLIP_VERSE_MS else SLIP_MS
-        val shows = since != null && time.ms - since >= wait || time.voicedMs - voice >= STUCK_MS
-        val due = (if (shows) slipped() else null) ?: return this
-        return with(now.copy(slip = due.copy(shown = true), saying = 0, sayingSince = null))
+        val due = (if (stood >= wait || stuck) slipped() else null) ?: return this
+        val sure = stood >= maxOf(wait, SURE_MS) || stuck
+        if (due.shown && !sure) return this
+        return with(now.copy(slip = due.copy(shown = true, sure = sure), saying = 0, sayingSince = null))
+    }
+
+    /** A gap seen here counts once the listener has had the time to say that there is none. */
+    private fun stood(time: Heard.Time): ReciteTake {
+        val new = now.doubts.filterValues { it.own && !it.stood }
+        val changed = new.filterValues { it.since == null || time.ms - it.since >= GAP_MS }
+        if (changed.isEmpty()) return this
+        return with(now.copy(doubts = now.doubts + changed.mapValues { (_, d) -> if (d.since == null) d.copy(since = time.ms) else d.copy(stood = true) }))
     }
 
     /** A verse begins and is broken off for another, at [next]: its opening sounds had counted as read. */
     private fun unopened(read: Set<Int>, d: Doubted, next: Int): Set<Int> =
-        if (d.sure && d.kind == ReviewKind.MISSED && d.word < next && cameTo(d.word)) read - (d.word until next) else read
+        if ((d.sure || d.own) && d.kind == ReviewKind.MISSED && d.word < next && cameTo(d.word)) read - (d.word until next) else read
 
     /**
      * Whether the reader came to [word]: it was recited, or one a little before it. The listener compares with a whole surah,
@@ -509,6 +587,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
          */
         const val SLIP_MS = 700L
         const val SLIP_VERSE_MS = 3_000L
+        /** How long it must stand to be told and kept. A gap waits longer, for the listener to think better of its own doubt there. */
+        const val SURE_MS = 2_000L
+        const val GAP_MS = 2_500L
+        /** So far from a gap the listener's word is still about it. */
+        const val BESIDE = 2
         /** So much voice without a new place is something else too. Slow reciters stay on one word for 3 seconds. */
         const val STUCK_MS = 5_000L
         /** Silence that ends a word. Shorter ones come within a word too, at a letter that stops the breath. */

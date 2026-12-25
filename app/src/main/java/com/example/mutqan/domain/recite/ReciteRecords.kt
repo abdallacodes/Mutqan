@@ -33,7 +33,8 @@ data class Mistake(
 
 /**
  * What is kept of a recitation while it goes on: every place that was marked, also those put right since. With the phone
- * buzzing at each, most are put right at once, and a history without them would be nearly empty.
+ * buzzing at each, most are put right at once, and a history without them would be nearly empty. What was tinted for a moment
+ * only is not kept ([Certainty.PASSING]).
  */
 class ReciteLog(private val ids: WordIds) {
     private var take = ReciteTake(ids)
@@ -43,7 +44,7 @@ class ReciteLog(private val ids: WordIds) {
     val words: Int get() = take.wordsRead
 
     fun follow(take: ReciteTake) {
-        if (take.review != this.take.review) take.review.forEach { marked[it.firstWordId] = it }
+        if (take.review != this.take.review) for (place in take.review) if (place.isKept) marked[place.firstWordId] = place
         this.take = take
     }
 
@@ -52,7 +53,7 @@ class ReciteLog(private val ids: WordIds) {
 
     /** A mark that went while its words were not said was none: the reader had gone elsewhere, or the listener thought better of it. */
     fun places(): List<NotedPlace> {
-        val left = take.review
+        val left = take.review.filter { it.isKept }
         val right = ArrayList<ReviewItem>()
         for (item in marked.values) {
             if ((left + right).any { it.touches(item) }) continue
@@ -75,6 +76,8 @@ class ReciteLog(private val ids: WordIds) {
 
     /** Whether the word was said from memory; a verse's number is always taken for said. */
     fun saidFromMemory(wordId: Int): Boolean = ids.isMarker(wordId) || wordId in take.read && ids.ayahOf(wordId) !in byHand
+
+    private val ReviewItem.isKept get() = certainty != Certainty.PASSING
 
     private companion object {
         const val PASSED_OVER = 3

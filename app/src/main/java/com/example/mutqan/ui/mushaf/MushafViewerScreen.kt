@@ -653,6 +653,7 @@ fun MushafViewerScreen(
                 partial = partial,
                 shownWords = if (recite.covered) emptySet() else recite.take?.shown.orEmpty(),
                 reviewWords = recite.take?.reviewWords.orEmpty(),
+                unsureWords = recite.take?.unsureWords.orEmpty(),
                 reviewTint = MushafReviewTint,
                 saidWords = if (recite.covered) recite.take?.read.orEmpty() else emptySet(),
                 // Where words appear, the one being said stands out until it is finished and appears.

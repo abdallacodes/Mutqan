@@ -1909,7 +1909,7 @@
     <string name="recite_mode_cover_hint">كالتسميع دون مصحف: ترى أين وصلت وما يحتاج إلى مراجعة، ولا تنكشف كلمة</string>
     <string name="recite_settings">إعدادات التسميع بالصوت</string>
     <string name="recite_buzz">الاهتزاز عند موضع المراجعة</string>
-    <string name="recite_buzz_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
+    <string name="recite_buzz_hint">يتلوّن الموضع أولًا، ثم يهتز الجهاز بعد لحظات إن لم تصحّحه</string>
     <string name="recite_knock">صوت خفيف عند موضع المراجعة</string>
     <string name="recite_knock_hint">طرقتان على الخشب، لمن يضع الجهاز أمامه فلا يشعر باهتزازه</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>

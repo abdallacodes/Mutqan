@@ -1,8 +1,9 @@
 # What the listener reported of real recitations
 
 Test data for `ReciteReplayTest`: what Tilawa v6 (`dev.tilawa:tilawa-android` 3.0.0, the same engine run on a PC) reported
-when recitations of known content were played to it, as the app would have it listen while the buzz is on. Words, times and
-loudness only: there is no sound here and no way back to it. Made in December 2026.
+when recitations of known content were played to it, as the app has it listen (`ReciteViewModel.POLICY`). Words, times and
+loudness only: there is no sound here and no way back to it. Made in December 2026. `closing` alone was heard without
+`confirmOmission`, which was added to that policy later.
 
 | File | Recitations |
 |---|---|

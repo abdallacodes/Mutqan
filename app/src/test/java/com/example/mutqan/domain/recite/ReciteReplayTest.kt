@@ -19,41 +19,54 @@ class ReciteReplayTest {
     /** What the listener reported on hearing a tenth of a second, and how [loud] that was; null once the recitation has ended. */
     private class Step(val heard: List<Heard>, val loud: Float?)
 
-    /** [told]: what the phone buzzed at and when; [kept]: what is in the history afterwards. */
-    private class Outcome(val session: Session, val told: List<Pair<Long, ReviewItem>>, val kept: List<NotedPlace>, val take: ReciteTake)
+    /** What was [tinted], and what the phone buzzed at ([told]), and when; [kept]: what is in the history afterwards. */
+    private class Outcome(
+        val session: Session,
+        val tinted: List<Pair<Long, ReviewItem>>,
+        val told: List<Pair<Long, ReviewItem>>,
+        val kept: List<NotedPlace>,
+        val take: ReciteTake
+    )
 
     @Test
     fun `a faultless recitation is seldom taken for a mistake`() {
         val whole = replay("whole-surahs")
         val minutes = whole.sumOf { it.session.steps.size } / 600
+        val tinted = whole.sumOf { it.tinted.size }
         val told = whole.sumOf { it.told.size }
         val kept = whole.sumOf { it.kept.size }
         val shown = whole.sumOf { it.take.wordsRead }
         val said = whole.sumOf { words[it.session.at.surah - 1].sum() }
-        println("Faultless, $minutes minutes: told $told, kept $kept, shown $shown of $said words")
-        assertTrue("told of $told mistakes", told <= 28)
-        assertTrue("$kept mistakes kept", kept <= 28)
+        println("Faultless, $minutes minutes: tinted $tinted, told $told, kept $kept, shown $shown of $said words")
+        assertTrue("$tinted places tinted", tinted <= 33)
+        assertTrue("told of $told mistakes", told <= 8)
+        assertTrue("$kept mistakes kept", kept <= 7)
         assertTrue("$shown of $said words shown", shown >= said * 0.99)
 
         // Said over, begun again, or stopped to think: no fault either.
         val short = replay("short-sessions").filter { it.session.kind in listOf("clean", "again", "restart", "think") }
         val inShort = short.sumOf { it.told.size }
         println("Faultless, ${short.size} short ones: told $inShort")
-        assertTrue("told of $inShort mistakes in short recitations", inShort <= 4)
+        assertTrue("told of $inShort mistakes in short recitations", inShort <= 2)
     }
 
     @Test
     fun `a fault is noticed`() {
         val faults = replay("short-sessions").filter { it.session.kind in FAULTS }
-        val seen = faults.mapNotNull { o -> o.told.firstOrNull { (_, item) -> item.isAt(o.session) }?.let { o to it.first - o.session.faultMs } }
+        fun at(o: Outcome, marks: List<Pair<Long, ReviewItem>>) = marks.firstOrNull { (_, item) -> item.isAt(o.session) }
+        val tinted = faults.filter { at(it, it.tinted) != null }
+        val told = faults.mapNotNull { o -> at(o, o.told)?.let { o to it.first - o.session.faultMs } }
+        val kept = faults.count { o -> o.kept.any { it.item.isAt(o.session) } }
         for (kind in FAULTS.keys) {
-            println("$kind: ${seen.count { it.first.session.kind == kind }} of ${faults.count { it.session.kind == kind }}")
+            println("$kind: told ${told.count { it.first.session.kind == kind }} of ${faults.count { it.session.kind == kind }}")
         }
-        val after = seen.map { it.second }.sorted()[seen.size / 2]
-        println("Faults noticed: ${seen.size} of ${faults.size}, half of them within $after ms")
+        val after = told.map { it.second }.sorted()[told.size / 2]
+        println("Faults: tinted ${tinted.size} of ${faults.size}, told ${told.size}, half of them within $after ms, kept $kept")
         assertEquals(96, faults.size)
-        assertTrue("${seen.size} faults noticed", seen.size >= 78)
-        assertTrue("half of them only after $after ms", after <= 2_050)
+        assertTrue("${tinted.size} faults tinted", tinted.size >= 73)
+        assertTrue("told of ${told.size} faults", told.size >= 59)
+        assertTrue("$kept faults kept", kept >= 65)
+        assertTrue("half of them only after $after ms", after <= 2_850)
     }
 
     @Test
@@ -80,6 +93,7 @@ class ReciteReplayTest {
         val log = ReciteLog(ids)
         var take = ReciteTake(ids)
         var now = 0L
+        val tinted = ArrayList<Pair<Long, ReviewItem>>()
         val told = ArrayList<Pair<Long, ReviewItem>>()
         for (step in session.steps) {
             val before = take
@@ -89,9 +103,10 @@ class ReciteReplayTest {
                 if (next !== take) log.follow(next)
                 take = next
             }
+            take.review.lastOrNull { item -> before.review.none { it.touches(item) } }?.let { tinted += now to it }
             take.newsSince(before)?.let { told += now to it }
         }
-        Outcome(session, told, log.places(), take.ended())
+        Outcome(session, tinted, told, log.places(), take.ended())
     }
 
     private fun sessions(file: String): List<Session> {
