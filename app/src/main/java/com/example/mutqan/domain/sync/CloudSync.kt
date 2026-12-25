@@ -180,7 +180,8 @@ class CloudSync private constructor(context: Context) {
         scope.launch {
             val tables = arrayOf(
                 "revision_logs", "exercise_results", "hifz_coverage", "revision_plans", "saved_passages",
-                "page_strength", "similarity_groups", "similarity_members", "user_subjects", "vault_folders"
+                "page_strength", "similarity_groups", "similarity_members", "user_subjects", "vault_folders",
+                "recitations", "recite_mistakes"
             )
             AppDatabase.getInstance(appContext).invalidationTracker.addObserver(object : InvalidationTracker.Observer(tables) {
                 override fun onInvalidated(tables: Set<String>) {

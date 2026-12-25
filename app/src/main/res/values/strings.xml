@@ -1943,6 +1943,7 @@
     <string name="recite_review_title">راجع هذه المواضع</string>
     <string name="recite_review_none">لم يُلحظ ما يحتاج إلى مراجعة</string>
     <string name="recite_review_note">قد يخطئ السماع، فتأكد من المصحف.</string>
+    <string name="recite_put_right">صحّحتَه في الحال</string>
     <string name="recite_kind_missed">لم يُسمع</string>
     <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>
     <string name="recite_kind_extra">ربما زيدت كلمة هنا</string>

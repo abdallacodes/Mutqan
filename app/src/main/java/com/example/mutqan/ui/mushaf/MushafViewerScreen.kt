@@ -471,6 +471,7 @@ fun MushafViewerScreen(
     fun revealHeld(ayahId: Int): Boolean {
         if (!recite.listening || ayahId in revealed) return false
         revealed = revealed + ayahId
+        reciter.shownByHand(ayahId)
         haptics.confirm()
         return true
     }
@@ -1117,7 +1118,7 @@ fun MushafViewerScreen(
                                 ReviewKind.EXTRA -> R.string.recite_now_extra
                                 null -> if (recite.page == 0) R.string.recite_hint_listening else R.string.recite_hint_stop
                             }
-                            recite.take?.review?.isNotEmpty() == true -> R.string.recite_hint_review
+                            recite.places.isNotEmpty() -> R.string.recite_hint_review
                             revealSteps -> R.string.mushaf_cover_hint_steps
                             else -> R.string.mushaf_cover_hint
                         }
@@ -1131,7 +1132,7 @@ fun MushafViewerScreen(
                     compact    = compactBars,
                     onRecite   = if (canRecite) ::recitePressed else null,
                     recite     = recite.phase,
-                    toReview   = recite.take?.review?.size ?: 0,
+                    toReview   = recite.places.size,
                     onReview   = { reciter.showEnd(true) },
                     recited    = recite.take != null,
                     setting    = if (!canRecite) null else stringResource(if (reciteCovered) R.string.recite_set_cover else R.string.recite_set_show) +
@@ -1294,7 +1295,7 @@ fun MushafViewerScreen(
     if (recite.ended && reciteTake != null) {
         ReciteReviewSheet(
             wordsRead = reciteTake.wordsRead,
-            review = reciteTake.review,
+            places = recite.places,
             onGo = { page, ayahId ->
                 reciter.showEnd(false)
                 val here = hereNow()

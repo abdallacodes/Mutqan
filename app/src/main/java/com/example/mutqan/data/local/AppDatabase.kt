@@ -7,10 +7,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.mutqan.data.local.dao.ReciteDao
 import com.example.mutqan.data.local.dao.StudyDao
 import com.example.mutqan.data.local.dao.TimeDao
 import com.example.mutqan.data.local.entity.HifzCoverageEntity
 import com.example.mutqan.data.local.entity.PageStrengthEntity
+import com.example.mutqan.data.local.entity.RecitationEntity
+import com.example.mutqan.data.local.entity.ReciteMistakeEntity
 import com.example.mutqan.data.local.entity.RevisionLogEntity
 import com.example.mutqan.data.local.entity.RevisionPlanEntity
 import com.example.mutqan.data.local.entity.SavedPassageEntity
@@ -43,9 +46,11 @@ import com.example.mutqan.quran.QuranRepository
         PageStrengthEntity::class,
         VerseListEntity::class,
         VerseListItemEntity::class,
-        TimeSpentEntity::class
+        TimeSpentEntity::class,
+        RecitationEntity::class,
+        ReciteMistakeEntity::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,6 +58,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun studyDao(): StudyDao
 
     abstract fun timeDao(): TimeDao
+
+    abstract fun reciteDao(): ReciteDao
 
     companion object {
         @Volatile
@@ -213,6 +220,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Recitations from memory the app listened to, and the mistakes kept from them. */
+        val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recitations` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`started_at` INTEGER NOT NULL, `millis` INTEGER NOT NULL, `words` INTEGER NOT NULL, " +
+                        "`passages` TEXT NOT NULL, `places` TEXT NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recitations_started_at` ON `recitations` (`started_at`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recite_mistakes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`kind` INTEGER NOT NULL, `first_word_id` INTEGER NOT NULL, `last_word_id` INTEGER NOT NULL, " +
+                        "`times` INTEGER NOT NULL DEFAULT 1, `first_at` INTEGER NOT NULL, `last_at` INTEGER NOT NULL, " +
+                        "`corrected_at` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_recite_mistakes_first_word_id` ON `recite_mistakes` (`first_word_id`)")
+            }
+        }
+
         /** Strength plans are set in pages a day per tier instead of days per tier. */
         /** How well the user says they know each page, as a starting point for the plan. */
         val MIGRATION_21_22 = object : Migration(21, 22) {
@@ -283,7 +309,7 @@ abstract class AppDatabase : RoomDatabase() {
         internal fun create(context: Context, name: String): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, name)
                 .addCallback(ForeignKeysCallback())
-                .addMigrations(MIGRATION_13_14, migration14to15(context.applicationContext), MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25)
+                .addMigrations(MIGRATION_13_14, migration14to15(context.applicationContext), MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26)
                 // Versions 1..12 never had a migration path (see git history); start them fresh.
                 .fallbackToDestructiveMigrationFrom(true, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
                 .build()

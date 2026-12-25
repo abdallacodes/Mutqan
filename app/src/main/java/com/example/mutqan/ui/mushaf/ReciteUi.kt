@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mutqan.R
 import com.example.mutqan.data.SurahData
+import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
 import com.example.mutqan.domain.recite.ReviewItem
@@ -200,7 +201,7 @@ private fun Fact(icon: ImageVector, text: String) {
 @Composable
 internal fun ReciteReviewSheet(
     wordsRead: Int,
-    review: List<ReviewItem>,
+    places: List<NotedPlace>,
     onGo: (page: Int, ayahId: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -208,7 +209,7 @@ internal fun ReciteReviewSheet(
         LazyColumn(contentPadding = PaddingValues(start = PaperSpace.Gutter, end = PaperSpace.Gutter, bottom = 16.dp)) {
             item {
                 Text(
-                    text = stringResource(if (review.isEmpty()) R.string.recite_review_none else R.string.recite_review_title),
+                    text = stringResource(if (places.isEmpty()) R.string.recite_review_none else R.string.recite_review_title),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -219,13 +220,13 @@ internal fun ReciteReviewSheet(
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 )
             }
-            items(review) { ReviewRow(it, onGo) }
+            items(places) { ReviewRow(it.item, putRight = it.putRight, onGo = onGo) }
         }
     }
 }
 
 @Composable
-private fun ReviewRow(item: ReviewItem, onGo: (page: Int, ayahId: Int) -> Unit) {
+private fun ReviewRow(item: ReviewItem, putRight: Boolean, onGo: (page: Int, ayahId: Int) -> Unit) {
     val context = LocalContext.current
     // The words themselves with two before and two after, so the place is known at a glance; a long passage is cut short.
     val found by produceState(emptyList<QuranWord>() to 0, item) {
@@ -265,7 +266,7 @@ private fun ReviewRow(item: ReviewItem, onGo: (page: Int, ayahId: Int) -> Unit) 
                             ReviewKind.OTHER -> R.string.recite_kind_other
                             ReviewKind.EXTRA -> R.string.recite_kind_extra
                         }
-                    ),
+                    ) + if (putRight) " · " + stringResource(R.string.recite_put_right) else "",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

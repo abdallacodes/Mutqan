@@ -34,6 +34,10 @@ object SnapshotMerge {
         keyed(local, remote, base, "user_subjects") { it.optInt("start_ayah_id").toString() }?.let { out.put("user_subjects", it) }
         keyed(local, remote, base, "page_strength") { it.optInt("page").toString() }?.let { out.put("page_strength", it) }
 
+        keyed(local, remote, base, "recitations") { it.optLong("started_at").toString() }?.let { out.put("recitations", it) }
+        // A mistake is told apart by where it begins; how often, how lately and whether it is corrected are its value.
+        keyed(local, remote, base, "recite_mistakes") { it.optInt("first_word_id").toString() }?.let { out.put("recite_mistakes", it) }
+
         coverage(local, remote, base)?.let { out.put("hifz_coverage", it) }
         vault(local, remote, base)?.forEach { (name, array) -> out.put(name, array) }
         lists(local, remote, base)?.let { out.put("verse_lists", it) }
@@ -48,7 +52,7 @@ object SnapshotMerge {
         val isEmpty get() = added == 0 && removed == 0
     }
 
-    private val countedTables = listOf("revision_logs", "exercise_results", "revision_plans", "saved_passages", "user_subjects", "page_strength")
+    private val countedTables = listOf("revision_logs", "exercise_results", "revision_plans", "saved_passages", "user_subjects", "page_strength", "recitations", "recite_mistakes")
 
     /**
      * What [after] has that [before] did not, and the other way round, over the tables whose entries stand on their own

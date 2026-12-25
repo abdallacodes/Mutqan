@@ -8,6 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.mutqan.domain.recite.Heard
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
+import com.example.mutqan.domain.recite.NotedPlace
+import com.example.mutqan.domain.recite.RecitationsRepository
+import com.example.mutqan.domain.recite.ReciteLog
 import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
 import com.example.mutqan.domain.recite.ReviewItem
@@ -48,6 +51,8 @@ data class ReciteUiState(
     val page: Int = 0,
     /** The latest thing to look at again, told as the recitation goes on. */
     val latest: ReviewItem? = null,
+    /** Once it has ended: every place that was marked, also those put right on the way. */
+    val places: List<NotedPlace> = emptyList(),
     /** The recitation has ended and there is something to say about it. */
     val ended: Boolean = false,
     val stopped: ReciteStop? = null
@@ -57,19 +62,29 @@ data class ReciteUiState(
 
 /**
  * Listens to a recitation from memory on the covered page: which words were said, and which to look at again. One listening
- * goes on to the end of the surah and then into the next. The sound is used as it comes and never kept.
+ * goes on to the end of the surah and then into the next. The sound is used as it comes and never kept; what is kept is
+ * which verses were recited and the places marked (see [RecitationsRepository]).
  */
 class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     private val quran = QuranRepository.getInstance(app)
+    private val recitations = RecitationsRepository.create(app)
     private val _state = MutableStateFlow(ReciteUiState())
     val state = _state.asStateFlow()
     private var job: Job? = null
+    private var listening: Listening? = null
     @Volatile private var on = false
     /** When the latest thing to look at again was told. */
     private var toldAt = 0L
     @Volatile private var buzzes = false
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
+
+    /** One recitation while it goes on: [startedAt] by the clock, the rest since the phone started. */
+    private class Listening(val log: ReciteLog) {
+        val startedAt = System.currentTimeMillis()
+        val began = SystemClock.elapsedRealtime()
+        var lastWordAt = began
+    }
 
     /**
      * Listens from the page [page] on. [covered]: no word is shown as it is said. [buzz]: the phone buzzes at a wrong word,
@@ -83,10 +98,14 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = ReciteUiState(phase = RecitePhase.STARTING, covered = covered)
         job = viewModelScope.launch {
             var stopped: ReciteStop? = null
+            var heard: Listening? = null
             try {
                 val ids = withContext(Dispatchers.IO) { wordIds(quran) }
                 val first = withContext(Dispatchers.IO) { quran.ayahsOnPage(page).firstOrNull() }
-                if (first != null) stopped = listen(ids, first.surah, first.ayah, mine)
+                val new = Listening(ReciteLog(ids))
+                heard = new
+                listening = new
+                if (first != null) stopped = listen(ids, first.surah, first.ayah, new, mine)
             } catch (e: Exception) {
                 if (!isActive) throw e
                 Log.w(TAG, "listening failed", e)
@@ -94,13 +113,22 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 if (mine == run) {
                     on = false
+                    listening = null
                     _state.update {
-                        it.copy(phase = RecitePhase.OFF, latest = null, stopped = stopped, ended = (it.take?.wordsRead ?: 0) > 0)
+                        it.copy(
+                            phase = RecitePhase.OFF, latest = null, stopped = stopped,
+                            places = heard?.log?.places().orEmpty(), ended = (it.take?.wordsRead ?: 0) > 0
+                        )
                     }
                 }
+                // Also when the page was left, or covered again, before it was stopped.
+                heard?.let { withContext(NonCancellable) { recitations.keep(it.log, it.startedAt, it.lastWordAt - it.began) } }
             }
         }
     }
+
+    /** The user uncovered a verse to look at it while reciting. */
+    fun shownByHand(ayahId: Int) { listening?.log?.shownByHand(ayahId) }
 
     /** Ends the recitation; what was still in doubt is decided first. */
     fun stop() { on = false }
@@ -122,7 +150,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() { on = false }
 
-    private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, mine: Int): ReciteStop? {
+    private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, of: Listening, mine: Int): ReciteStop? {
         val policy = if (buzzes) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
         var take = ReciteTake(ids)
         var part = 0
@@ -142,31 +170,31 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(phase = RecitePhase.LISTENING, take = take) }
                 val recent = ArrayDeque<FloatArray>()
                 val voice = VoiceMeter()
-                var lastWordAt = SystemClock.elapsedRealtime()
+                of.lastWordAt = SystemClock.elapsedRealtime()
                 for (pcm in sound) {
                     recent.addLast(pcm)
                     if (recent.size > KEPT_PIECES) recent.removeFirst()
                     val before = take.at
-                    take = heard(take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + voice.hear(pcm))
+                    take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + voice.hear(pcm))
                     // Into the next surah: a listening of its own, given the last moments so its first words are not lost.
                     val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
                     if (here != 0 && here != session.passage?.surah) {
                         val next = session(here, 1, policy)
-                        take = heard(take, session.end().mapNotNull { heardOf(it, part) })
+                        take = heard(of, take, session.end().mapNotNull { heardOf(it, part) })
                         session.dispose()
                         session = next
                         part++
                         for (piece in recent) {
-                            take = heard(take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
+                            take = heard(of, take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
                         }
                     }
-                    if (take.at != before) lastWordAt = SystemClock.elapsedRealtime()
-                    else if (on && SystemClock.elapsedRealtime() - lastWordAt > QUIET_MS) {
+                    if (take.at != before) of.lastWordAt = SystemClock.elapsedRealtime()
+                    else if (on && SystemClock.elapsedRealtime() - of.lastWordAt > QUIET_MS) {
                         stopped = ReciteStop.QUIET
                         on = false
                     }
                 }
-                heard(take, session.end().mapNotNull { heardOf(it, part) })
+                heard(of, take, session.end().mapNotNull { heardOf(it, part) })
             }
         } finally {
             withContext(NonCancellable) { session.dispose() }
@@ -179,8 +207,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         return ReciteEngine.start(getApplication(), Passage(surah, fromAyah, last), policy)
     }
 
-    private suspend fun heard(before: ReciteTake, told: List<Heard>): ReciteTake {
-        val take = told.fold(before) { t, h -> t.hear(h) }
+    private suspend fun heard(of: Listening, before: ReciteTake, told: List<Heard>): ReciteTake {
+        // Followed step by step: a mark can come and go within one piece of sound.
+        val take = told.fold(before) { t, h -> t.hear(h).also { if (it !== t) of.log.follow(it) } }
         if (take === before) return before
         // The same place may be told of in other words a moment later (its gap grows, the listener says more): that is not news.
         val new = take.review.lastOrNull { item -> before.review.none { it.touches(item) } }

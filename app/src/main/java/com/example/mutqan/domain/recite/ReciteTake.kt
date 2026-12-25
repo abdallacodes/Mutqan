@@ -58,13 +58,18 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
     }
 }
 
-enum class ReviewKind {
+/** [code] is what is stored: never change one. */
+enum class ReviewKind(val code: Int) {
     /** A word or more that was passed over. */
-    MISSED,
+    MISSED(0),
     /** Something else was heard in its place. */
-    OTHER,
+    OTHER(1),
     /** Something was added at it. */
-    EXTRA
+    EXTRA(2);
+
+    companion object {
+        fun of(code: Int): ReviewKind? = entries.firstOrNull { it.code == code }
+    }
 }
 
 /** What to look at again: the words [firstWordId] to [lastWordId]. */

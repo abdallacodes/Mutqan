@@ -16,6 +16,8 @@ import com.example.mutqan.data.local.entity.SimilarityGroupEntity
 import com.example.mutqan.data.local.entity.SimilarityMemberEntity
 import com.example.mutqan.data.local.entity.UserSubjectEntity
 import com.example.mutqan.data.local.entity.VaultFolderEntity
+import com.example.mutqan.data.local.entity.RecitationEntity
+import com.example.mutqan.data.local.entity.ReciteMistakeEntity
 import com.example.mutqan.data.local.entity.VerseListEntity
 import com.example.mutqan.data.local.entity.VerseListItemEntity
 import androidx.room.withTransaction
@@ -30,6 +32,7 @@ class BackupManager(private val context: Context) {
 
     private val db = AppDatabase.getInstance(context)
     private val dao = db.studyDao()
+    private val recite = db.reciteDao()
     private val quran = QuranRepository.getInstance(context)
     private val index by lazy { quran.ayahIndex }
     private val preferences = UserPreferencesRepository(context)
@@ -57,6 +60,9 @@ class BackupManager(private val context: Context) {
             val strengths = dao.getAllPageStrengthSync()
             val verseLists = dao.getAllVerseListsSync()
             val listItems = dao.getAllVerseListItemsSync().groupBy { it.listId }
+
+            val recitations = recite.allRecitations()
+            val reciteMistakes = recite.allMistakes()
 
             val root = JSONObject().apply {
                 put("type", "full_backup")
@@ -192,6 +198,30 @@ class BackupManager(private val context: Context) {
                         })
                     }
                 })
+                put("recitations", JSONArray().apply {
+                    recitations.forEach { r ->
+                        put(JSONObject().apply {
+                            put("started_at", r.startedAt)
+                            put("millis", r.millis)
+                            put("words", r.words)
+                            put("passages", r.passages)
+                            put("places", r.places)
+                        })
+                    }
+                })
+                put("recite_mistakes", JSONArray().apply {
+                    reciteMistakes.forEach { m ->
+                        put(JSONObject().apply {
+                            put("kind", m.kind)
+                            put("first_word_id", m.firstWordId)
+                            put("last_word_id", m.lastWordId)
+                            put("times", m.times)
+                            put("first_at", m.firstAt)
+                            put("last_at", m.lastAt)
+                            put("corrected_at", m.correctedAt)
+                        })
+                    }
+                })
                 put("settings", preferences.syncedSettings())
             }
             return root
@@ -217,6 +247,8 @@ class BackupManager(private val context: Context) {
         db.withTransaction {
             dao.clearUserData()
             dao.deleteAllVerseLists()
+            recite.deleteAllRecitations()
+            recite.deleteAllMistakes()
         }
     }
 
@@ -385,6 +417,21 @@ class BackupManager(private val context: Context) {
 
             // A snapshot from a version without lists has none to give, and leaves this device's lists as they are.
             val verseLists = root.optJSONArray("verse_lists")?.let(::readVerseLists)
+            // The same with recitations and the mistakes in them.
+            val recitations = root.optJSONArray("recitations")?.objects()?.map { o ->
+                RecitationEntity(
+                    startedAt = o.getLong("started_at"), millis = o.optLong("millis"), words = o.optInt("words"),
+                    passages = o.optString("passages"), places = o.optString("places")
+                )
+            }
+            val reciteMistakes = root.optJSONArray("recite_mistakes")?.objects()?.map { o ->
+                val first = o.getInt("first_word_id")
+                ReciteMistakeEntity(
+                    kind = o.getInt("kind"), firstWordId = first, lastWordId = o.optInt("last_word_id", first).coerceAtLeast(first),
+                    times = o.optInt("times", 1), firstAt = o.optLong("first_at"), lastAt = o.optLong("last_at"),
+                    correctedAt = o.optLong("corrected_at")
+                )
+            }
 
             // All or nothing: a failure or a cancelled sync half-way must not leave the device wiped or half-filled.
             db.withTransaction {
@@ -400,6 +447,8 @@ class BackupManager(private val context: Context) {
                 dao.insertExerciseResults(exercises)
                 dao.insertPageStrength(strengths)
                 verseLists?.let { dao.replaceVerseLists(it) }
+                recitations?.let { recite.deleteAllRecitations(); recite.putRecitations(it) }
+                reciteMistakes?.let { recite.deleteAllMistakes(); recite.putMistakes(it) }
             }
             // Backups and cloud copies from before settings were kept have none; the settings here stay then.
             root.optJSONObject("settings")?.let { preferences.applySyncedSettings(it) }
@@ -409,6 +458,8 @@ class BackupManager(private val context: Context) {
      * The lists of a snapshot, each with its passages: verses outside the Quran are dropped, overlapping passages
      * joined, and lists whose names differ only in diacritics or case made one.
      */
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
+
     private fun readVerseLists(array: JSONArray): List<Pair<VerseListEntity, List<VerseListItemEntity>>> {
         val byName = LinkedHashMap<String, Pair<VerseListEntity, MutableList<ListPassage>>>()
         for (i in 0 until array.length()) {
