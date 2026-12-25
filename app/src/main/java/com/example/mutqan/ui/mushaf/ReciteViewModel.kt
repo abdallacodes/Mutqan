@@ -33,6 +33,7 @@ import dev.tilawa.SessionPolicy
 import dev.tilawa.TilawaEvent
 import dev.tilawa.TilawaSession
 import dev.tilawa.WordRef
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -45,7 +46,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class RecitePhase { OFF, STARTING, LISTENING }
+/** While [STARTING] the microphone is open already, and the listener not there yet. */
+enum class RecitePhase { OFF, STARTING, LISTENING, ENDING }
 
 /** Why listening stopped by itself. */
 enum class ReciteStop { QUIET, FAILED }
@@ -279,9 +281,14 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             var stopped: ReciteStop? = null
             var heard: Listening? = null
             try {
-                heard = withContext(Dispatchers.IO) { what(wordIds(quran)) }
-                listening = heard
-                if (heard != null) stopped = listen(heard, mine)
+                // A scope of its own, so a microphone that fails is an error to show, not a crash.
+                coroutineScope {
+                    val sound = microphone(mine)
+                    val of = withContext(Dispatchers.IO) { what(wordIds(quran)) }
+                    heard = of
+                    listening = of
+                    if (of != null) stopped = listen(of, sound) else on = false
+                }
             } catch (e: Exception) {
                 if (!isActive) throw e
                 Log.w(TAG, "listening failed", e)
@@ -343,8 +350,11 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     /** The reader is stuck, and asks for the next word. */
     fun prompt() { if (_state.value.phase == RecitePhase.LISTENING) asked = true }
 
-    /** Ends the recitation; what was still in doubt is decided first. */
-    fun stop() { on = false }
+    /** Ends the recitation; what was still in doubt is decided first, and what was said while the listener was loading. */
+    fun stop() {
+        on = false
+        _state.update { if (it.listening) it.copy(phase = RecitePhase.ENDING) else it }
+    }
 
     /** The user has seen how it went, or asks to see it again. */
     fun showEnd(show: Boolean) = _state.update { it.copy(ended = show) }
@@ -366,101 +376,113 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         ReciteKnock.release()
     }
 
-    private suspend fun listen(of: Listening, mine: Int): ReciteStop? {
+    /**
+     * Opens the microphone. That comes first: loading the listener can take seconds, the reader does not wait for it, and what
+     * they say is kept for it until it is there. The sign of the voice moves from the start, so they see that they are heard.
+     */
+    private fun CoroutineScope.microphone(mine: Int): Channel<FloatArray> {
+        val sound = Channel<FloatArray>(Channel.UNLIMITED)
+        launch(Dispatchers.IO) {
+            val voice = VoiceMeter()
+            try {
+                ReciteSound.listen({ on && mine == run && isActive }) {
+                    voice.hear(it)
+                    _level.value = voice.level
+                    sound.trySend(it)
+                }
+            } finally {
+                sound.close()
+            }
+        }
+        return sound
+    }
+
+    private suspend fun listen(of: Listening, sound: Channel<FloatArray>): ReciteStop? {
         val ids = of.ids
         var take = of.take
         var part = 0
         var session = session(of.first.surah, of.first.ayah)
         var stopped: ReciteStop? = null
         try {
-            // A scope of its own, so a microphone that fails is an error to show, not a crash.
-            coroutineScope {
-                val sound = Channel<FloatArray>(Channel.UNLIMITED)
-                launch(Dispatchers.IO) {
-                    try {
-                        ReciteSound.listen({ on && mine == run }) { sound.trySend(it) }
-                    } finally {
-                        sound.close()
-                    }
+            _state.update { it.copy(phase = if (it.phase == RecitePhase.STARTING) RecitePhase.LISTENING else it.phase, take = take) }
+            // First what was said while it was loading.
+            val early = ArrayDeque(VoiceMeter.fromVoice(generateSequence { sound.tryReceive().getOrNull() }.toList()))
+            val recent = ArrayDeque<FloatArray>()
+            val voice = VoiceMeter()
+            val watch = HearingWatch()
+            suspend fun changeTo(next: TilawaSession) {
+                session.dispose()
+                session = next
+                part++
+            }
+            /** To a listening just begun: no word of the last moments is lost. */
+            suspend fun hearAgain() {
+                for (piece in recent) {
+                    take = heard(of, take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
                 }
-                _state.update { it.copy(phase = RecitePhase.LISTENING, take = take) }
-                val recent = ArrayDeque<FloatArray>()
-                val voice = VoiceMeter()
-                val watch = HearingWatch()
-                suspend fun changeTo(next: TilawaSession) {
-                    session.dispose()
-                    session = next
-                    part++
-                }
-                /** To a listening just begun: no word of the last moments is lost. */
-                suspend fun hearAgain() {
-                    for (piece in recent) {
-                        take = heard(of, take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
-                    }
-                }
-                of.lastWordAt = SystemClock.elapsedRealtime()
-                for (pcm in sound) {
-                    val surah = chosen
-                    if (surah != 0) {
-                        chosen = 0
-                        if (take.at == 0) {
-                            changeTo(session(surah, of.begins[surah] ?: 1))
-                            hearAgain()
-                        }
-                    }
-                    val back = backTo
-                    if (back != 0) {
-                        backTo = 0
-                        val word = of.lastOn[back] ?: 0
-                        val verse = withContext(Dispatchers.IO) {
-                            if (word != 0) quran.ayahById(ids.ayahOf(word)) else quran.ayahsOnPage(back).firstOrNull()
-                        }
-                        if (verse != null) {
-                            // A listening of its own again. The last moments were of the other place, so it is not given them.
-                            changeTo(session(verse.surah, verse.ayah))
-                            recent.clear()
-                            take = take.backAt(word)
-                            of.take = take
-                            of.log.follow(take)
-                            of.lastWordAt = SystemClock.elapsedRealtime()
-                            _state.update { it.copy(take = take, page = back, left = null, latest = null) }
-                        }
-                    }
-                    if (asked) {
-                        asked = false
-                        take = prompted(of, take)
-                    }
-                    recent.addLast(pcm)
-                    if (recent.size > KEPT_PIECES) recent.removeFirst()
-                    val before = take.at
-                    val time = voice.hear(pcm)
-                    take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + time)
-                    // Into another surah: a listening of its own, given the last moments so its first words are not lost.
-                    val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
-                    if (here != 0 && here != session.passage?.surah) {
-                        // From the verse the reader went on in: told of the whole surah, it takes those before for left out.
-                        val went = ids.ayahOf(take.went)
-                        val from = if (take.went <= take.at && quran.ayahIndex.surahOf(went) == here) quran.ayahIndex.ayahOf(went) else 1
-                        val next = session(here, from)
-                        take = heard(of, take, session.end().mapNotNull { heardOf(it, part) })
-                        changeTo(next)
+            }
+            of.lastWordAt = SystemClock.elapsedRealtime()
+            while (true) {
+                val pcm = early.removeFirstOrNull() ?: sound.receiveCatching().getOrNull() ?: break
+                val surah = chosen
+                if (surah != 0) {
+                    chosen = 0
+                    if (take.at == 0) {
+                        changeTo(session(surah, of.begins[surah] ?: 1))
                         hearAgain()
                     }
-                    _level.value = voice.level
-                    val hearing = if (take.closed) Hearing.FINE else watch.hear(time.ms, voice.spokenMs, take.at)
-                    if (hearing != _state.value.hearing) _state.update { it.copy(hearing = hearing) }
-                    if (of.part?.isOver(take, ids, time.quietMs) == true) {
-                        on = false
-                        break
+                }
+                val back = backTo
+                if (back != 0) {
+                    backTo = 0
+                    val word = of.lastOn[back] ?: 0
+                    val verse = withContext(Dispatchers.IO) {
+                        if (word != 0) quran.ayahById(ids.ayahOf(word)) else quran.ayahsOnPage(back).firstOrNull()
                     }
-                    if (take.at != before) of.lastWordAt = SystemClock.elapsedRealtime()
-                    else if (on && SystemClock.elapsedRealtime() - of.lastWordAt > QUIET_MS) {
-                        stopped = ReciteStop.QUIET
-                        on = false
+                    if (verse != null) {
+                        // A listening of its own again. The last moments were of the other place, so it is not given them.
+                        changeTo(session(verse.surah, verse.ayah))
+                        recent.clear()
+                        take = take.backAt(word)
+                        of.take = take
+                        of.log.follow(take)
+                        of.lastWordAt = SystemClock.elapsedRealtime()
+                        _state.update { it.copy(take = take, page = back, left = null, latest = null) }
                     }
                 }
-                heard(of, take, session.end().mapNotNull { heardOf(it, part) })
+                if (asked) {
+                    asked = false
+                    take = prompted(of, take)
+                }
+                recent.addLast(pcm)
+                if (recent.size > KEPT_PIECES) recent.removeFirst()
+                val before = take.at
+                val time = voice.hear(pcm)
+                take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + time)
+                // Into another surah: a listening of its own, given the last moments so its first words are not lost.
+                val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
+                if (here != 0 && here != session.passage?.surah) {
+                    // From the verse the reader went on in: told of the whole surah, it takes those before for left out.
+                    val went = ids.ayahOf(take.went)
+                    val from = if (take.went <= take.at && quran.ayahIndex.surahOf(went) == here) quran.ayahIndex.ayahOf(went) else 1
+                    val next = session(here, from)
+                    take = heard(of, take, session.end().mapNotNull { heardOf(it, part) })
+                    changeTo(next)
+                    hearAgain()
+                }
+                val hearing = if (take.closed) Hearing.FINE else watch.hear(time.ms, voice.spokenMs, take.at)
+                if (hearing != _state.value.hearing) _state.update { it.copy(hearing = hearing) }
+                if (of.part?.isOver(take, ids, time.quietMs) == true) {
+                    on = false
+                    break
+                }
+                if (take.at != before) of.lastWordAt = SystemClock.elapsedRealtime()
+                else if (on && SystemClock.elapsedRealtime() - of.lastWordAt > QUIET_MS) {
+                    stopped = ReciteStop.QUIET
+                    on = false
+                }
             }
+            heard(of, take, session.end().mapNotNull { heardOf(it, part) })
         } finally {
             withContext(NonCancellable) { session.dispose() }
         }

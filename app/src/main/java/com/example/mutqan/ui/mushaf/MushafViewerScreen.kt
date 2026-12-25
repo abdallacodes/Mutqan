@@ -1240,7 +1240,7 @@ fun MushafViewerScreen(
                         )
                     }
                     // Where the page holds several surahs: which one is coming, until the first word says it.
-                    val choosing = recite.phase == RecitePhase.LISTENING && !recite.begun && recite.surahs.isNotEmpty()
+                    val choosing = recite.listening && recite.phase != RecitePhase.ENDING && !recite.begun && recite.surahs.isNotEmpty()
                     if (choosing) {
                         MushafChoices(
                             backdrop, colors,
@@ -1277,7 +1277,9 @@ fun MushafViewerScreen(
                         recite   = recite.phase,
                         status   = barSays ?: stringResource(
                             when {
-                                recite.phase == RecitePhase.STARTING -> R.string.recite_preparing
+                                recite.phase == RecitePhase.ENDING -> R.string.recite_ending
+                                // Only while it is loaded, which takes seconds: otherwise it listens at once.
+                                recite.phase == RecitePhase.STARTING && reciteEngine !is ReciteEngine.State.Ready -> R.string.recite_starting
                                 recite.take?.isPrompted == true -> R.string.recite_now_prompted
                                 else -> when (recite.latest?.kind) {
                                     ReviewKind.MISSED -> R.string.recite_now_missed

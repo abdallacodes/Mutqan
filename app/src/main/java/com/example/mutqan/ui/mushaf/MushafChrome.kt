@@ -438,7 +438,7 @@ internal fun MushafCoverBar(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (marked != null) Box(Modifier.size(10.dp).background(marked.copy(alpha = 1f), CircleShape))
-                    else if (voice != null && recite == RecitePhase.LISTENING) VoiceSign(voice, accentOn(colors))
+                    else if (voice != null && recite != RecitePhase.ENDING) VoiceSign(voice, accentOn(colors))
                     Text(
                         text = status,
                         style = MaterialTheme.typography.bodyMedium,
@@ -450,7 +450,7 @@ internal fun MushafCoverBar(
             } else {
                 tools.forEach { ToolButton(it, colors, compact, if (compact) Modifier else Modifier.weight(1f)) }
             }
-            ToolButton(if (recite == RecitePhase.LISTENING) prompt else close, colors, compact, if (compact) Modifier else Modifier.weight(1f))
+            ToolButton(if (recite == RecitePhase.LISTENING || recite == RecitePhase.ENDING) prompt else close, colors, compact, if (compact) Modifier else Modifier.weight(1f))
             IconButton(onClick = onTuck, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 44.dp)) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,

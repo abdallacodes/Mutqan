@@ -42,6 +42,19 @@ class VoiceMeterTest {
         assertEquals(2_000, meter.spokenMs)
     }
 
+    @Test
+    fun `what was said while the listener was loading is kept, and a silence before it is not`() {
+        fun piece(loud: Float) = FloatArray(1600) { if (it % 2 == 0) loud else -loud }
+        val silence = List(40) { piece(STILL) }
+        val hum = List(40) { piece(HUM * (1 + it % 3 / 10f)) }
+        val voice = List(20) { piece(0.03f - it % 4 / 200f) }
+        assertEquals("a second before the voice stays", 30, VoiceMeter.fromVoice(silence + voice).size)
+        assertEquals(30, VoiceMeter.fromVoice(hum + voice).size)
+        assertEquals("from the first moment on", voice, VoiceMeter.fromVoice(voice))
+        assertEquals("only the last second", 10, VoiceMeter.fromVoice(silence).size)
+        assertEquals(emptyList<FloatArray>(), VoiceMeter.fromVoice(emptyList()))
+    }
+
     private companion object {
         const val STILL = 0.0001f
         const val HUM = 0.004f

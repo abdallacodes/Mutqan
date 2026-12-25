@@ -108,21 +108,32 @@ class VoiceMeter {
 
     private fun ms(samples: Long) = samples * 1000 / ReciteSound.RATE
 
-    private companion object {
+    companion object {
+        /**
+         * The [pieces] from a second before the first voice in them. A reader who was silent while the listener was loading is
+         * not to be told that nothing is heard; one who spoke loses nothing.
+         */
+        fun fromVoice(pieces: List<FloatArray>): List<FloatArray> {
+            val meter = VoiceMeter()
+            val first = pieces.indexOfFirst { meter.hear(it).quietMs == 0L }
+            return pieces.drop(((if (first < 0) pieces.size else first) - BEFORE_VOICE).coerceAtLeast(0))
+        }
+
+        private const val BEFORE_VOICE = 10
         /**
          * Quieter than this is a still room. Android asks phones to give talking (60 dB) at about 0.0024, so a soft
          * recitation is well under that: at 0.002 it counted as silence, and words showed before they were finished.
          */
-        const val LEAST = 0.0003f
-        const val SHARE = 0.2f
+        private const val LEAST = 0.0003f
+        private const val SHARE = 0.2f
         /** Per tenth of a second: by half in 140 seconds. */
-        const val FORGET = 0.9995f
-        const val TRAIL_SHARE = 0.1f
+        private const val FORGET = 0.9995f
+        private const val TRAIL_SHARE = 0.1f
         /** The room is as loud as the quietest tenth of a second in 15 seconds, and never quite the same. */
-        const val ROOM_PIECES = 150
-        const val ABOVE_ROOM = 1.5f
-        const val WELL_ABOVE_ROOM = 3f
+        private const val ROOM_PIECES = 150
+        private const val ABOVE_ROOM = 1.5f
+        private const val WELL_ABOVE_ROOM = 3f
         /** The sign goes up to 20 dB over the room, or to the loudest of late when that is more. */
-        const val LEVELS = 10f
+        private const val LEVELS = 10f
     }
 }

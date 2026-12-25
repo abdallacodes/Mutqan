@@ -1676,7 +1676,8 @@
     <string name="recite_mic_needed">Reciting aloud needs the microphone. You can allow it in the app’s settings.</string>
     <string name="recite_failed">Could not listen. Try again.</string>
     <string name="recite_stopped_quiet">Listening stopped: no recitation was heard for a while.</string>
-    <string name="recite_preparing">Getting ready…</string>
+    <string name="recite_starting">Start now, it will catch up</string>
+    <string name="recite_ending">One moment…</string>
     <string name="recite_listening">Listening…</string>
     <string name="recite_hint_listening">Start at any verse</string>
     <string name="recite_hint_go_on">Go on after the words shown</string>
