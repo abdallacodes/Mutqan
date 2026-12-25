@@ -12,16 +12,18 @@ object SearchText {
     private val spaces = Regex("\\s+")
     private val alifs = Regex("ا+")
 
-    fun normalize(text: String): String =
-        ArabicNormalization.normalizeForSearch(
-            text.replace('ی', 'ي').replace('ک', 'ك').replace("ـ", "")
-        ).replace(spaces, " ").trim()
+    fun normalize(text: String): String {
+        val letters = ArabicNormalization.normalizeForSearch(text.replace('ی', 'ي').replace('ک', 'ك').replace("ـ", ""))
+        // The index gives the words of the Quran one at a time, and hardly any has a space in it to see to.
+        return if (letters.none { it.isWhitespace() }) letters else letters.replace(spaces, " ").trim()
+    }
 
     /**
      * A normalized text with its spaces taken out and the runs of alif that leaves made one. The Mushaf joins some
      * words that are typed apart (يَٰٓأَيُّهَا is يا أيها), so a phrase that is not found as typed is looked for this way.
      */
-    fun joined(normalized: String): String = normalized.replace(" ", "").replace(alifs, "ا")
+    fun joined(normalized: String): String =
+        if (' ' !in normalized) normalized else normalized.replace(" ", "").replace(alifs, "ا")
 
     /** [text] with Arabic-Indic and Persian digits written as 0-9. */
     fun digits(text: String): String = buildString(text.length) {
@@ -66,12 +68,12 @@ class VerseIndex(words: List<List<String>>) {
     private val joined: Array<Text>
 
     init {
+        val normalized = words.map { verse -> verse.map(SearchText::normalize) }
         spaced = Array(words.size) { v ->
             val sb = StringBuilder()
             val starts = IntArray(words[v].size)
             val ends = IntArray(words[v].size)
-            words[v].forEachIndexed { i, word ->
-                val norm = SearchText.normalize(word)
+            normalized[v].forEachIndexed { i, norm ->
                 if (sb.isNotEmpty() && norm.isNotEmpty()) sb.append(' ')
                 starts[i] = sb.length
                 sb.append(norm)
@@ -83,9 +85,9 @@ class VerseIndex(words: List<List<String>>) {
             val sb = StringBuilder()
             val starts = IntArray(words[v].size)
             val ends = IntArray(words[v].size)
-            words[v].forEachIndexed { i, word ->
+            normalized[v].forEachIndexed { i, norm ->
                 starts[i] = sb.length
-                for (ch in SearchText.joined(SearchText.normalize(word))) {
+                for (ch in SearchText.joined(norm)) {
                     // An alif that meets the alif ending the word before is one letter, kept by the word before.
                     if (ch == 'ا' && sb.isNotEmpty() && sb[sb.length - 1] == 'ا') continue
                     sb.append(ch)
