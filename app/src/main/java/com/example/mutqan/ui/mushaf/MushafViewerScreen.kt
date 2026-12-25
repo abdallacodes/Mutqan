@@ -463,27 +463,40 @@ fun MushafViewerScreen(
         reciter.toldWhy()
     }
     // While it listens the page uncovers by the voice alone: a finger that rests on it or moves it would otherwise show a
-    // verse not yet recited. A tap says how to uncover one on purpose, which is to hold it.
+    // verse not yet recited. A tap says how to uncover one on purpose, which is to hold it. Covering it again is a tap or a hold.
     var touches by remember { mutableIntStateOf(0) }
-    var barSaysHold by remember { mutableStateOf(false) }
+    var barSays by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(touches) {
         if (touches == 0) return@LaunchedEffect
-        barSaysHold = true
         delay(HOLD_HINT_MS)
-        barSaysHold = false
+        barSays = null
+    }
+    fun say(text: String) {
+        if (coverBarsHidden && !showHeader) Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+        barSays = text
+        touches++
     }
     val holdToReveal = stringResource(R.string.recite_hold_to_reveal)
+    val tapToCover = stringResource(R.string.recite_tap_to_cover)
     val haptics = rememberHaptics()
+    fun coverHeld(ayahId: Int) {
+        revealed = revealed - ayahId
+        barSays = null
+    }
     fun revealHeld(ayahId: Int): Boolean {
-        if (!recite.listening || ayahId in revealed) return false
-        revealed = revealed + ayahId
-        reciter.shownByHand(ayahId)
+        if (!recite.listening) return false
+        if (ayahId in revealed) {
+            coverHeld(ayahId)
+        } else {
+            revealed = revealed + ayahId
+            reciter.shownByHand(ayahId)
+            say(tapToCover)
+        }
         haptics.confirm()
         return true
     }
-    fun touchedWhileListening() {
-        if (coverBarsHidden && !showHeader) Toast.makeText(context, holdToReveal, Toast.LENGTH_SHORT).show()
-        touches++
+    fun touchedWhileListening(ayahId: Int) {
+        if (ayahId in revealed) coverHeld(ayahId) else say(holdToReveal)
     }
     fun revealTap(ayahId: Int) {
         // A verse that is shown whole is covered again by a tap, whichever way it was shown.
@@ -635,7 +648,7 @@ fun MushafViewerScreen(
                 // Softer where words appear, since it moves with every word.
                 placeTint = if (recite.covered) placeTint else placeTint.copy(alpha = 0.45f)
             ) else null,
-            onReveal = { ayahId -> if (recite.listening) touchedWhileListening() else revealTap(ayahId) },
+            onReveal = { ayahId -> if (recite.listening) touchedWhileListening(ayahId) else revealTap(ayahId) },
             onHoldCovered = { ayahId -> revealHeld(ayahId) },
             quarterStarts = quarterStarts,
             backdrop = subjectTints
@@ -1178,10 +1191,9 @@ fun MushafViewerScreen(
                         compact  = compactBars,
                         onRecite = if (canRecite) ::recitePressed else null,
                         recite   = recite.phase,
-                        status   = stringResource(
+                        status   = barSays ?: stringResource(
                             when {
                                 recite.phase == RecitePhase.STARTING -> R.string.recite_preparing
-                                barSaysHold -> R.string.recite_hold_to_reveal
                                 else -> when (recite.latest?.kind) {
                                     ReviewKind.MISSED -> R.string.recite_now_missed
                                     ReviewKind.OTHER -> R.string.recite_now_other
@@ -1190,7 +1202,7 @@ fun MushafViewerScreen(
                                 }
                             }
                         ),
-                        marked   = MushafReviewTint.takeIf { recite.latest != null && !barSaysHold }
+                        marked   = MushafReviewTint.takeIf { recite.latest != null && barSays == null }
                     )
                 }
             }

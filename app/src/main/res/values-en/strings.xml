@@ -1673,6 +1673,7 @@
     <string name="recite_listening">Listening…</string>
     <string name="recite_hint_listening">Start at any verse on the page</string>
     <string name="recite_hold_to_reveal">To see a verse, press and hold it</string>
+    <string name="recite_tap_to_cover">Tap it to cover it again</string>
     <string name="recite_now_missed">The coloured place was not heard</string>
     <string name="recite_now_other">Look again at the coloured word</string>
     <string name="recite_now_extra">A word may have been added at the coloured place</string>

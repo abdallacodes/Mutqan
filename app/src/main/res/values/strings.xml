@@ -1927,6 +1927,7 @@
     <string name="recite_listening">جارٍ الاستماع…</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
     <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
+    <string name="recite_tap_to_cover">اضغط عليها لتغطيتها</string>
     <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>
     <string name="recite_now_other">راجع الكلمة الملوّنة</string>
     <string name="recite_now_extra">ربما زيدت كلمة عند الموضع الملوّن</string>
