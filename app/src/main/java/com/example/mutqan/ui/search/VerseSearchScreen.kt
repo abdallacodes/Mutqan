@@ -222,7 +222,7 @@ fun VerseSearchScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             SearchBox(
-                value = ui.query,
+                value = viewModel.typed,
                 onValueChange = viewModel::setQuery,
                 hint = stringResource(R.string.search_field_hint),
                 focus = focus,

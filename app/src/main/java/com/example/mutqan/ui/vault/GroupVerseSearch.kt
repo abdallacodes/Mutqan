@@ -114,7 +114,7 @@ internal fun GroupVerseSearch(
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             SearchBox(
-                value = ui.query,
+                value = search.typed,
                 onValueChange = search::setQuery,
                 hint = stringResource(R.string.group_add_search_hint),
                 focus = focus
