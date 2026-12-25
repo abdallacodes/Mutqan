@@ -796,7 +796,7 @@ fun MushafViewerScreen(
                                 // The book keeps every page a turn can show ready on both sides.
                                 beyondViewportPageCount = if (bookOn) LeafTurn.PAGES_READY else 1,
                                 flingBehavior           = when {
-                                    bookSpread -> spreadFling
+                                    bookSpread -> spreadFling.pager
                                     paperTurn  -> PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = paperSettle)
                                     else       -> PagerDefaults.flingBehavior(state = pagerState)
                                 },

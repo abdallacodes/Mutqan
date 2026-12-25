@@ -1,6 +1,7 @@
 package com.example.mutqan.ui.mushaf
 
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
@@ -46,44 +47,62 @@ internal object SpreadSnap {
 
     /**
      * The pager page a turn let go at [at] (current page plus offset) settles on, going at [velocity] (pixels a second,
-     * toward later pages when positive): a spread, the one before [at] or the one after it. A fling faster than [fast]
-     * goes its way; a slower let-go settles on the nearer of the two. Never past the last spread before page [last].
+     * toward later pages when positive): one of the two spreads the turning leaf lies between, [leaf] (the earlier one) or
+     * the one after it. A fling faster than [fast] goes its way; a slower let-go settles on the nearer of the two. Never
+     * past the last spread before page [last].
+     *
+     * A finger that holds a leaf says which it is: it can take it all the way over, and [at] is then already the next
+     * spread, from where a fling would turn a second leaf.
      */
-    fun target(at: Float, velocity: Float, fast: Float, last: Int): Int {
-        val from = 2 * floor(at / 2f).toInt()
-        val into = (at - from) / 2f
+    fun target(at: Float, velocity: Float, fast: Float, last: Int, leaf: Int = 2 * floor(at / 2f).toInt()): Int {
+        val into = (at - leaf) / 2f
         val to = when {
-            velocity > fast -> from + 2
-            velocity < -fast -> from
-            into < 0.5f -> from
-            else -> from + 2
+            velocity > fast -> leaf + 2
+            velocity < -fast -> leaf
+            into < 0.5f -> leaf
+            else -> leaf + 2
         }
         return to.coerceIn(0, last - last % 2)
     }
 }
 
-/** The fling of the two-page book: it settles on a spread ([SpreadSnap]), at the pace of [snap]. */
+/** The flings of the two-page book: they settle on a spread ([SpreadSnap]), at the pace of [snap]. */
+internal class SpreadFling(
+    private val state: PagerState,
+    private val snap: AnimationSpec<Float>,
+    private val decay: DecayAnimationSpec<Float>,
+    private val fast: Float
+) {
+    /** For the pager's own drag, which never takes a leaf all the way over: the leaf is the one under way. */
+    val pager: TargetedFlingBehavior = of(null)
+
+    /** For a finger that holds the leaf after spread [leaf]: that leaf lands, on one side or the other, and no other. */
+    fun holding(leaf: Int): TargetedFlingBehavior = of(leaf)
+
+    private fun of(leaf: Int?): TargetedFlingBehavior = snapFlingBehavior(
+        snapLayoutInfoProvider = object : SnapLayoutInfoProvider {
+            // A turn is one leaf: no running on past it, straight to the spread.
+            override fun calculateApproachOffset(velocity: Float, decayOffset: Float): Float = 0f
+
+            override fun calculateSnapOffset(velocity: Float): Float {
+                val page = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
+                if (page <= 0) return 0f
+                val at = state.currentPage + state.currentPageOffsetFraction
+                val last = state.pageCount - 1
+                val to = if (leaf == null) SpreadSnap.target(at, velocity, fast, last) else SpreadSnap.target(at, velocity, fast, last, leaf)
+                return (to - at) * page
+            }
+        },
+        decayAnimationSpec = decay,
+        snapAnimationSpec = snap
+    )
+}
+
 @Composable
-internal fun rememberSpreadFling(state: PagerState, snap: AnimationSpec<Float>): TargetedFlingBehavior {
+internal fun rememberSpreadFling(state: PagerState, snap: AnimationSpec<Float>): SpreadFling {
     val decay = rememberSplineBasedDecay<Float>()
     val fast = with(LocalDensity.current) { FLING_FAST.toPx() }
-    return remember(state, snap, decay, fast) {
-        snapFlingBehavior(
-            snapLayoutInfoProvider = object : SnapLayoutInfoProvider {
-                // A turn is one leaf: no running on past it, straight to the spread.
-                override fun calculateApproachOffset(velocity: Float, decayOffset: Float): Float = 0f
-
-                override fun calculateSnapOffset(velocity: Float): Float {
-                    val page = state.layoutInfo.pageSize + state.layoutInfo.pageSpacing
-                    if (page <= 0) return 0f
-                    val at = state.currentPage + state.currentPageOffsetFraction
-                    return (SpreadSnap.target(at, velocity, fast, state.pageCount - 1) - at) * page
-                }
-            },
-            decayAnimationSpec = decay,
-            snapAnimationSpec = snap
-        )
-    }
+    return remember(state, snap, decay, fast) { SpreadFling(state, snap, decay, fast) }
 }
 
 /** A finger let go faster than this sends the leaf the way it was going; slower, it settles on the nearer spread. */
@@ -142,11 +161,12 @@ internal object SpreadDrag {
 /**
  * The finger's drag in the two-page book (see [SpreadDrag]); the pager's own drag is off there. A drag to the right turns
  * the left-hand page forward, to the left the right-hand page back, and letting go goes on with [fling] as the pager's own
- * drag did. [hand] hears when a drag starts (the landing tick is for turns made by hand); [enabled] is false while zoomed in.
+ * drag did, with this leaf only: however far and fast a swipe goes, it turns one. [hand] hears when a drag starts (the
+ * landing tick is for turns made by hand); [enabled] is false while zoomed in.
  */
 internal fun Modifier.spreadTurnDrag(
     state: PagerState,
-    fling: TargetedFlingBehavior,
+    fling: SpreadFling,
     hand: MutableInteractionSource,
     enabled: () -> Boolean
 ): Modifier = pointerInput(state, fling) {
@@ -186,7 +206,7 @@ internal fun Modifier.spreadTurnDrag(
                 state.scroll(MutatePriority.UserInput) {
                     var now = state.currentPage + state.currentPageOffsetFraction
                     for (target in targets) now += scrollBy((target - now) * pageSize) / pageSize
-                    with(fling) { performFling(velocity) }
+                    with(fling.holding(if (forward) from else from - 2)) { performFling(velocity) }
                 }
             }
             val tracker = VelocityTracker()
