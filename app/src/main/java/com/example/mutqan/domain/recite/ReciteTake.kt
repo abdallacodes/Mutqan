@@ -137,8 +137,19 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val voice: Long? = null,
         /** The word begun and not finished, 0 when there is none, and since when (null until told). */
         val saying: Int = 0,
-        val sayingSince: Long? = null
+        val sayingSince: Long? = null,
+        val moves: Int = 0,
+        /** Not null just after going back; what had been said there before; and the listener's doubts that came of going back. */
+        val rest: Rest? = null,
+        val done: IntRange = IntRange.EMPTY,
+        val past: Set<String> = emptySet()
     )
+
+    /**
+     * After going back, the voice may still be ending what it said elsewhere. Until it has stopped ([quiet]) and begins
+     * again, or for a few seconds [since] going back, only what goes on from here counts.
+     */
+    private data class Rest(val since: Long? = null, val quiet: Boolean = false)
 
     /** [own]: not the listener's, but a gap seen here. */
     private class Doubted(val kind: ReviewKind, val word: Int, val sure: Boolean, val own: Boolean = false)
@@ -169,6 +180,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     /** The word reached, 0 before any is heard. */
     val at: Int get() = now.at
 
+    /** How many times the reader went on elsewhere: not the next word, nor a little ahead of it. */
+    val moves: Int get() = now.moves
+
     /** What to look at again, in the order of the Mushaf. */
     val review: List<ReviewItem> by lazy {
         buildList {
@@ -195,16 +209,34 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     fun hear(heard: Heard): ReciteTake = when (heard) {
         is Heard.Place -> reach(heard)
         is Heard.Doubt -> doubt(heard)
-        is Heard.Time -> finished(heard).passed(heard)
+        is Heard.Time -> finished(heard).rested(heard).passed(heard)
     }
 
     /** Nothing more will be heard: the word being said is taken as finished. */
     fun ended(): ReciteTake = if (saying == 0) this else with(now.copy(saying = 0, sayingSince = null))
 
+    /**
+     * The reader goes back to where they were, and [word] is the last one they said there: the next word is due again, and
+     * shows at once. 0 when they had said nothing there; it is then as at the start. What was said elsewhere stays said.
+     */
+    fun backAt(word: Int): ReciteTake {
+        val stretch = generateSequence(word) { ids.before(it) }.takeWhile { it in read }.lastOrNull() ?: 0
+        return with(
+            Now(
+                read = read, doubts = now.doubts, stretch = stretch, earliest = now.earliest, at = word,
+                moves = now.moves, rest = Rest(), done = if (word == 0) IntRange.EMPTY else stretch..word, past = now.past
+            )
+        )
+    }
+
     private fun reach(place: Heard.Place): ReciteTake {
         val start = ids.of(place.from)
         val to = ids.of(place.to)
         if (start == 0 || to < start) return this
+        if (now.rest != null) {
+            val goesOn = if (at == 0) start !in read && ids.before(start) !in read else start in now.stretch..ids.after(at)
+            if (!goesOn) return this
+        }
         val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
         val fit = fitOf(start, to, place.off)
         val spot = start to to
@@ -215,7 +247,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val from = if (held != null && joins) held.first else start
         val inOrder = from in kept || ids.before(from) in kept
         val enough = when {
-            kept.isEmpty() -> if (ids.isFirst(from)) 1 else HELD_NEAR
+            at == 0 || kept.isEmpty() -> if (ids.isFirst(from)) 1 else HELD_NEAR
             inOrder -> 1
             from > at && ids.count(at + 1 until from) <= NEAR -> HELD_NEAR
             place.off <= CLEAR -> HELD_FAR
@@ -225,7 +257,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val elsewhere = now.strayed || (held != null && held.first != from)
         if (words < enough) return with(heard.copy(held = from..to, strayed = elsewhere, slip = slipped()))
         // A word or two said over, or a wrong word that stands in what was read: the reader has not moved there.
-        if (words < SAID_OVER && to != at && (from..to).all { it in kept }) return with(heard.copy(held = null, strayed = true))
+        // Words said before can be elsewhere too, when the reader came back from there: then it is no saying over.
+        val apart = at != 0 && (minOf(to, at) + 1 until maxOf(to, at)).any { it !in kept && it !in from..to }
+        if (words < SAID_OVER && to != at && (from..to).all { it in kept }) {
+            return with(heard.copy(held = null, strayed = true, slip = if (apart) slipped() else now.slip))
+        }
         if (inOrder && fit.steady < (if (place.off <= CLEAR) 1 else 2)) {
             return with(if (fit.worse >= MISFIT) heard.copy(slip = slipped()) else heard)
         }
@@ -235,15 +271,15 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         // One that was shown already does not go away for being said again.
         val saying = if (to == at && to in kept) now.saying else if (to in kept) 0 else to
         val on = heard.copy(
-            earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip,
+            earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null,
             saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying }
         )
-        if (inOrder) return with(on.copy(read = kept + (from..end)))
+        if (inOrder) return with(on.copy(read = kept + (from..end), moves = now.moves + if (apart) 1 else 0))
         val shown = now.doubts.values.fold(kept) { shown, d -> if (d.word >= now.stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
         val noted = if (gap == 0) now.doubts
         else now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = true, own = true))
-        return with(on.copy(read = shown + (from..end), doubts = noted, stretch = from))
+        return with(on.copy(read = shown + (from..end), doubts = noted, stretch = from, moves = now.moves + if (gap == 0) 1 else 0))
     }
 
     private fun fitOf(start: Int, to: Int, share: Double): Fit {
@@ -258,7 +294,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     }
 
     private fun doubt(d: Heard.Doubt): ReciteTake {
+        if (d.id in now.past) return this
         val word = ids.of(d.at)
+        // The listener begins anew at the verse gone back to, and misses there what had been said before.
+        val saidBefore = d.kind == ReviewKind.MISSED && word in now.done
+        if ((now.rest != null || saidBefore) && d.id !in now.doubts) return with(now.copy(past = now.past + d.id))
         if (d.over || word == 0 || word < now.earliest) {
             val slip = now.slip?.takeUnless { it.doubt == d.id && !it.shown }
             return if (d.id in now.doubts || slip !== now.slip) with(now.copy(doubts = now.doubts - d.id, slip = slip)) else this
@@ -293,9 +333,20 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         }
     }
 
+    private fun rested(time: Heard.Time): ReciteTake {
+        val rest = now.rest ?: return this
+        val quiet = time.quietMs >= PAUSE_MS
+        return when {
+            rest.since == null -> with(now.copy(rest = Rest(time.ms, quiet)))
+            rest.quiet && !quiet || time.ms - rest.since >= LONGEST_MS -> with(now.copy(rest = null))
+            quiet && !rest.quiet -> with(now.copy(rest = rest.copy(quiet = true)))
+            else -> this
+        }
+    }
+
     /** The same take for as long as nothing shows, since this comes with every piece of sound. */
     private fun passed(time: Heard.Time): ReciteTake {
-        if (at == 0 || now.slip?.shown == true) return this
+        if (at == 0 || now.rest != null || now.slip?.shown == true) return this
         val slip = now.slip
         val voice = now.voice
         if (voice == null || slip != null && slip.since == null) {

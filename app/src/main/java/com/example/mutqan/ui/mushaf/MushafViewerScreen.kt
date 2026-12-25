@@ -610,7 +610,14 @@ fun MushafViewerScreen(
     }
     fun moveOnTrail(moved: PlaceTrail) {
         trail = moved
-        moved.places.getOrNull(moved.at)?.let { goToPlace(it) }
+        moved.places.getOrNull(moved.at)?.let {
+            goToPlace(it)
+            // A recitation goes on from there too, and does not need the way to the place just left before its eyes.
+            if (recite.listening) {
+                reciter.goBack(it.page)
+                trailOpen = false
+            }
+        }
     }
     var coverHint by remember { mutableStateOf(false) }
     LaunchedEffect(coverOn) {
@@ -664,10 +671,18 @@ fun MushafViewerScreen(
         val inView = if (useSpreadLayout) (page - 1) / 2 == (currentPage - 1) / 2 else page == currentPage
         if (!inView) jumpTarget = page
     }
-    // And with the user's own recitation.
+    // And with the user's own recitation. Where the voice went to a place that does not follow, the one it left is kept on
+    // the trail: a verse like the one meant takes many a reader elsewhere.
     LaunchedEffect(recite.page) {
-        if (recite.listening && recite.page != 0 && !pageInView(recite.page)) jumpTarget = recite.page
+        if (!recite.listening || recite.page == 0 || pageInView(recite.page)) return@LaunchedEffect
+        recite.left?.let {
+            trail = trail.jump(it, Place(recite.page))
+            trailOpen = true
+        }
+        jumpTarget = recite.page
     }
+    // The verse come back to is tinted until the recitation goes on.
+    LaunchedEffect(recite.take?.wordsRead) { if (recite.listening) spotlight = 0 }
 
     val surahName = state.pageSurahMap[currentPage].orEmpty()
 

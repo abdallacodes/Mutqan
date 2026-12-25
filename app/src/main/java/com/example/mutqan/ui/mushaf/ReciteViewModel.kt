@@ -49,6 +49,8 @@ data class ReciteUiState(
     val covered: Boolean = false,
     /** The Mushaf page of the word reached, 0 before any. */
     val page: Int = 0,
+    /** Where the reader was when their voice took the page to one that does not follow; null when they went on in order. */
+    val left: Place? = null,
     /** The latest thing to look at again, told as the recitation goes on. */
     val latest: ReviewItem? = null,
     /** Once it has ended: every place that was marked, also those put right on the way. */
@@ -78,9 +80,14 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var buzzes = false
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
+    /** The page the reader asked to go back to, until the listening has done so. */
+    @Volatile private var backTo = 0
 
     /** One recitation while it goes on: [startedAt] by the clock, the rest since the phone started. */
-    private class Listening(val log: ReciteLog) {
+    private class Listening(val ids: WordIds, val startPage: Int) {
+        val log = ReciteLog(ids)
+        /** The last word said on each page. */
+        val lastOn = HashMap<Int, Int>()
         val startedAt = System.currentTimeMillis()
         val began = SystemClock.elapsedRealtime()
         var lastWordAt = began
@@ -93,6 +100,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     fun start(page: Int, covered: Boolean, buzz: Boolean) {
         if (job?.isActive == true) return
         on = true
+        backTo = 0
         buzzes = buzz
         val mine = ++run
         _state.value = ReciteUiState(phase = RecitePhase.STARTING, covered = covered)
@@ -102,7 +110,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val ids = withContext(Dispatchers.IO) { wordIds(quran) }
                 val first = withContext(Dispatchers.IO) { quran.ayahsOnPage(page).firstOrNull() }
-                val new = Listening(ReciteLog(ids))
+                val new = Listening(ids, page)
                 heard = new
                 listening = new
                 if (first != null) stopped = listen(ids, first.surah, first.ayah, new, mine)
@@ -129,6 +137,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user uncovered a verse to look at it while reciting. */
     fun shownByHand(ayahId: Int) { listening?.log?.shownByHand(ayahId) }
+
+    /** The reader is on [page] again, by their own choice: listening goes on from the last word said there, or from its top. */
+    fun goBack(page: Int) { if (_state.value.listening) backTo = page }
 
     /** Ends the recitation; what was still in doubt is decided first. */
     fun stop() { on = false }
@@ -172,6 +183,26 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 val voice = VoiceMeter()
                 of.lastWordAt = SystemClock.elapsedRealtime()
                 for (pcm in sound) {
+                    val back = backTo
+                    if (back != 0) {
+                        backTo = 0
+                        val word = of.lastOn[back] ?: 0
+                        val verse = withContext(Dispatchers.IO) {
+                            if (word != 0) quran.ayahById(ids.ayahOf(word)) else quran.ayahsOnPage(back).firstOrNull()
+                        }
+                        if (verse != null) {
+                            // A listening of its own again. The last moments were of the other place, so it is not given them.
+                            val next = session(verse.surah, verse.ayah, policy)
+                            session.dispose()
+                            session = next
+                            part++
+                            recent.clear()
+                            take = take.backAt(word)
+                            of.log.follow(take)
+                            of.lastWordAt = SystemClock.elapsedRealtime()
+                            _state.update { it.copy(take = take, page = back, left = null, latest = null) }
+                        }
+                    }
                     recent.addLast(pcm)
                     if (recent.size > KEPT_PIECES) recent.removeFirst()
                     val before = take.at
@@ -215,6 +246,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         val new = take.review.lastOrNull { item -> before.review.none { it.touches(item) } }
         val page = if (take.at == before.at) null
         else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
+        if (page != null) of.lastOn[page] = take.at
         val now = SystemClock.elapsedRealtime()
         if (new != null) {
             toldAt = now
@@ -225,7 +257,13 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             val latest = new ?: it.latest?.takeIf { now - toldAt < TOLD_MS }?.let { l ->
                 take.review.firstOrNull { item -> item.touches(l) }
             }
-            it.copy(take = take, page = page ?: it.page, latest = latest)
+            val from = if (it.page == 0) of.startPage else it.page
+            val left = when {
+                page == null || page == from -> it.left
+                take.moves != before.moves -> Place(from, if (before.at == 0) 0 else of.ids.ayahOf(before.at))
+                else -> null
+            }
+            it.copy(take = take, page = page ?: it.page, left = left, latest = latest)
         }
         return take
     }

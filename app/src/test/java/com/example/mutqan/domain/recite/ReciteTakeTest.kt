@@ -288,6 +288,65 @@ class ReciteTakeTest {
         assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.001f }).copy(quietMs = 0))
     }
 
+    @Test
+    fun `going on elsewhere is a move, going on in order or a little ahead is none`() {
+        assertEquals("where one starts", 1, take(place(2, 1, 1)).moves)
+        val on = take(place(2, 1, 1), place(2, 1, 1, 4), Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 2)))
+        assertEquals(1, on.moves)
+        assertEquals("a word left out", 1, on.hear(Heard.Place(WordAt(2, 3, 1), WordAt(2, 3, 2))).moves)
+        assertEquals(2, on.hear(place(1, 1, 1)).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))).moves)
+    }
+
+    @Test
+    fun `back where the reader was, the next word shows at once and what was said elsewhere stays`() {
+        val elsewhere = Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))
+        val away = take(place(2, 2, 1, 3), elsewhere)
+        assertEquals(6, away.at)
+        val back = away.backAt(15)
+        assertEquals(15, back.at)
+        assertEquals(away.read, back.read)
+        assertEquals(away.read, back.shown)
+        val on = back.hear(place(2, 3, 1))
+        assertEquals(17, on.at)
+        assertTrue(17 in on.read)
+        assertEquals("no move, and nothing noted", away.moves, on.moves)
+        assertTrue(on.review.isEmpty())
+        assertEquals("saying the verse over is no move", away.moves, on.hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 1))).moves)
+
+        val begun = back.hear(Heard.Time(0, 0, quietMs = 600)).hear(time(100))
+        assertEquals("the same place again is a move again", away.moves + 1, begun.hear(elsewhere).moves)
+        val wrong = begun.hear(place(1, 1, 2)).hear(time(1000)).hear(time(4000))
+        assertEquals("and a word of it is a wrong one here", listOf(17), wrong.review.map { it.firstWordId })
+        assertEquals(15, wrong.at)
+    }
+
+    @Test
+    fun `back where the reader was, the end of what was said elsewhere is not held against them`() {
+        val elsewhere = Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))
+        val back = take(place(2, 2, 1, 3), elsewhere).backAt(15).hear(time(0))
+        val ending = back.hear(elsewhere).hear(place(1, 2, 3)).hear(doubt(WordAt(2, 3, 1), id = "b")).hear(time(3900, 3900))
+        assertEquals("the page stays", 15, ending.at)
+        assertTrue(ending.review.isEmpty())
+        assertEquals("going on from here counts at once", 17, ending.hear(place(2, 3, 1)).at)
+
+        val begun = ending.hear(Heard.Time(4500, 3900, quietMs = 600)).hear(time(6000, 4000))
+        assertTrue("nor when the listener says it again", begun.hear(doubt(WordAt(2, 3, 1), id = "b")).review.isEmpty())
+        assertEquals("a new doubt is one", 1, begun.hear(doubt(WordAt(2, 3, 1), id = "c")).review.size)
+        val on = begun.hear(place(2, 3, 1, 2))
+        assertTrue("what had been said there is not missed", on.hear(doubt(WordAt(2, 2, 2), ReviewKind.MISSED, id = "d")).review.isEmpty())
+        assertEquals("what comes after it can be", 1, on.hear(doubt(WordAt(2, 3, 2), ReviewKind.MISSED, id = "e")).review.size)
+        assertEquals("a loud room does not keep it so", 6, ending.hear(time(7000, 7000)).hear(elsewhere).at)
+    }
+
+    @Test
+    fun `back where nothing had been said, a verse shows from its first word`() {
+        val back = take(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))).backAt(0)
+        assertEquals(0, back.at)
+        val on = back.hear(place(2, 2, 1))
+        assertEquals(13, on.at)
+        assertEquals("from within a verse it takes two words", 0, back.hear(place(2, 2, 2)).at)
+    }
+
     private fun sound(loud: Float) = FloatArray(1600) { if (it % 2 == 0) loud else -loud }
 
     /** How long the voice has been silent after each tenth of a second of [loud]. */
