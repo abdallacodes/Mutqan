@@ -119,6 +119,35 @@ class ReciteTakeTest {
         assertEquals("heard badly, it takes more", start.read, unclear.read)
     }
 
+    /** Surah 1 has 4 verses and surah 2 has 60, each of 5 words, so verse v begins at (v - 1) * 6 + 1, counted through both. */
+    private val long = WordIds(
+        surahOf = IntArray(65) { if (it == 0) 0 else if (it <= 4) 1 else 2 },
+        firstWord = IntArray(66) { if (it == 0) 0 else (it - 1) * 6 + 1 }
+    )
+
+    @Test
+    fun `what the listener finds wrong where the reader never was is no mistake`() {
+        // As heard on the emulator: from the second surah into the middle of the seventh, and all from its fourth verse on was "skipped".
+        val before = ReciteTake(long).hear(place(2, 10, 1, 5)).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 5)))
+        val there = before.hear(Heard.Place(WordAt(2, 40, 1), WordAt(2, 41, 2)))
+        assertEquals(long.of(WordAt(2, 41, 2)), there.at)
+        val told = there.hear(doubt(WordAt(2, 3, 4), ReviewKind.MISSED)).hear(doubt(WordAt(2, 20, 2), id = "b"))
+        assertTrue(told.review.isEmpty())
+        assertEquals("nor is what was recited before taken back for it", there.read, told.read)
+        val near = told.hear(doubt(WordAt(2, 41, 3), id = "c"))
+        assertEquals(listOf(long.of(WordAt(2, 41, 3))), near.review.map { it.firstWordId })
+    }
+
+    @Test
+    fun `who leaves for a place over a page further on is shown where they left, not all between`() {
+        fun gone(to: Int) = ReciteTake(long).hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 5)))
+            .hear(Heard.Place(WordAt(2, to, 1), WordAt(2, to + 1, 1))).hear(doubt(WordAt(2, 3, 1), ReviewKind.MISSED))
+        val third = long.of(WordAt(2, 3, 1))
+        assertEquals("17 verses", listOf(ReviewItem(ReviewKind.MISSED, third, long.of(WordAt(2, 19, 5)))), gone(20).review)
+        assertEquals("37 verses", listOf(ReviewItem(ReviewKind.MISSED, third, third)), gone(40).review)
+        assertEquals("and all of them are one gap", gone(40).review, gone(40).hear(doubt(WordAt(2, 4, 2), ReviewKind.MISSED, id = "b")).review)
+    }
+
     @Test
     fun `a word passed over needs the next two to be sure of`() {
         val start = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1))

@@ -266,10 +266,13 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                     val before = take.at
                     val time = voice.hear(pcm)
                     take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + time)
-                    // Into the next surah: a listening of its own, given the last moments so its first words are not lost.
+                    // Into another surah: a listening of its own, given the last moments so its first words are not lost.
                     val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
                     if (here != 0 && here != session.passage?.surah) {
-                        val next = session(here, 1, policy)
+                        // From the verse the reader went on in: told of the whole surah, it takes those before for left out.
+                        val went = ids.ayahOf(take.went)
+                        val from = if (take.went <= take.at && quran.ayahIndex.surahOf(went) == here) quran.ayahIndex.ayahOf(went) else 1
+                        val next = session(here, from, policy)
                         take = heard(of, take, session.end().mapNotNull { heardOf(it, part) })
                         changeTo(next)
                         hearAgain()

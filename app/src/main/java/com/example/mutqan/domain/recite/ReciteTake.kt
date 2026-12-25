@@ -260,15 +260,17 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         buildList {
             val furthest = read.maxOrNull() ?: 0
             val slip = now.slip?.takeIf { it.shown }?.let { Doubted(ReviewKind.OTHER, it.word, sure = true, own = true) }
-            val sure = (now.doubts.values + listOfNotNull(slip)).filter { it.sure && !(it.own && it.word in read) }
+            val sure = (now.doubts.values + listOfNotNull(slip)).filter { it.sure && !(it.own && it.word in read) && cameTo(it.word) }
+            val ends = HashMap<ReviewKind, Int>()
             for (d in sure.sortedWith(compareBy({ it.word }, { it.kind }))) {
                 val end = if (d.kind == ReviewKind.MISSED || d.own && d !== slip) gapEnd(d.word, furthest) else d.word
                 // The listener's own word on it says more.
                 if (d.own && sure.any { !it.own && it.word in d.word..end }) continue
-                val item = ReviewItem(d.kind, d.word, end)
                 // Two doubts within one gap are the one gap.
-                val before = lastOrNull { it.kind == item.kind }
-                if (before == null || item.firstWordId > before.lastWordId) add(item)
+                if (d.word <= (ends[d.kind] ?: 0)) continue
+                ends[d.kind] = end
+                // So much was not forgotten: the reader went on elsewhere, and left the order at its first word.
+                add(ReviewItem(d.kind, d.word, if (ids.count(d.word..end) > LEAP) d.word else end))
             }
         }
     }
@@ -469,7 +471,14 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** A verse begins and is broken off for another, at [next]: its opening sounds had counted as read. */
     private fun unopened(read: Set<Int>, d: Doubted, next: Int): Set<Int> =
-        if (d.sure && d.kind == ReviewKind.MISSED && d.word < next) read - (d.word until next) else read
+        if (d.sure && d.kind == ReviewKind.MISSED && d.word < next && cameTo(d.word)) read - (d.word until next) else read
+
+    /**
+     * Whether the reader came to [word]: it was recited, or one a little before it. The listener compares with a whole surah,
+     * and of one who went on in its middle it may say that they left out or changed words near its beginning.
+     */
+    private fun cameTo(word: Int): Boolean =
+        word in read || generateSequence(ids.before(word)) { ids.before(it) }.take(GAP + 1).any { it in read }
 
     /** The last word of the gap that begins at [word]: up to where the reader went on, or [word] alone until they have. */
     private fun gapEnd(word: Int, furthest: Int): Int =
@@ -482,6 +491,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val NEAR = 2
         /** Going on more words ahead than this is taken for a choice to recite elsewhere, not for words forgotten. */
         const val GAP = 20
+        /** Nor are so many forgotten when the listener says so: it is about a page of the Mushaf. */
+        const val LEAP = 130
         /** How many words in a row show that the reader really goes on there: after such a gap, elsewhere, and elsewhere when heard badly. */
         const val HELD_NEAR = 2
         const val HELD_FAR = 5
