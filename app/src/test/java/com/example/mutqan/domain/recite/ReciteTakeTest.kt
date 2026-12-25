@@ -285,7 +285,7 @@ class ReciteTakeTest {
         repeat(899) { meter.hear(room) }
         assertEquals(time(90_100, 100), meter.hear(room).copy(quietMs = 0))
         assertEquals(time(90_200, 200), meter.hear(voice))
-        assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.001f }).copy(quietMs = 0))
+        assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.0002f }).copy(quietMs = 0))
     }
 
     @Test

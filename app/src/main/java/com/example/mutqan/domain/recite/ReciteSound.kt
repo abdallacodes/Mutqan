@@ -78,22 +78,29 @@ class VoiceMeter {
     fun hear(pcm: FloatArray): Heard.Time {
         var sum = 0f
         for (x in pcm) sum += x * x
-        val loud = if (pcm.isEmpty()) 0f else sqrt(sum / pcm.size)
+        return hear(if (pcm.isEmpty()) 0f else sqrt(sum / pcm.size), pcm.size)
+    }
+
+    /** A piece of sound of [size] samples that is so [loud] on the average. */
+    internal fun hear(loud: Float, size: Int): Heard.Time {
         loudest = maxOf(loudest * FORGET, loud)
-        samples += pcm.size
-        if (loud > LEAST && loud > loudest * SHARE) voiced += pcm.size
+        samples += size
+        if (loud > LEAST && loud > loudest * SHARE) voiced += size
         latest[next] = loud
         next = (next + 1) % ROOM_PIECES
         val speaks = loud > LEAST && loud > loudest * TRAIL_SHARE && loud > latest.min() * ABOVE_ROOM
-        quiet = if (speaks) 0L else quiet + pcm.size
+        quiet = if (speaks) 0L else quiet + size
         return Heard.Time(ms(samples), ms(voiced), ms(quiet))
     }
 
     private fun ms(samples: Long) = samples * 1000 / ReciteSound.RATE
 
     private companion object {
-        /** Quieter than this is a still room. */
-        const val LEAST = 0.002f
+        /**
+         * Quieter than this is a still room. Android asks phones to give talking (60 dB) at about 0.0024, so a soft
+         * recitation is well under that: at 0.002 it counted as silence, and words showed before they were finished.
+         */
+        const val LEAST = 0.0003f
         const val SHARE = 0.2f
         /** Per tenth of a second: by half in 140 seconds. */
         const val FORGET = 0.9995f
