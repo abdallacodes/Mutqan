@@ -444,7 +444,7 @@ fun MushafViewerScreen(
         onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) reciter.stop() }
     }
     val haptics = rememberHaptics()
-    LaunchedEffect(recite.latest) { if (reciteAtOnce && recite.latest != null) haptics.reject() }
+    LaunchedEffect(recite.latest?.firstWordId) { if (reciteAtOnce && recite.latest != null) haptics.reject() }
     val reciteFailed = stringResource(R.string.recite_failed)
     val reciteQuiet = stringResource(R.string.recite_stopped_quiet)
     LaunchedEffect(recite.stopped) {

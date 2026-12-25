@@ -172,14 +172,16 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         val told = events.mapNotNull { heardOf(it, part) }
         if (told.isEmpty()) return before
         val take = told.fold(before) { t, h -> t.hear(h) }
-        val new = take.review.lastOrNull { it !in before.review }
+        val new = take.review.lastOrNull { item -> before.review.none { it.firstWordId == item.firstWordId } }
         val page = if (take.at == before.at) null
         else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
         val now = SystemClock.elapsedRealtime()
         if (new != null) toldAt = now
         _state.update {
             // One the reader has put right since, or has gone on from, is not told any more.
-            val latest = new ?: it.latest?.takeIf { l -> l in take.review && now - toldAt < TOLD_MS }
+            val latest = new ?: it.latest?.takeIf { now - toldAt < TOLD_MS }?.let { l ->
+                take.review.firstOrNull { item -> item.firstWordId == l.firstWordId }
+            }
             it.copy(take = take, page = page ?: it.page, latest = latest)
         }
         return take
@@ -187,7 +189,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun heardOf(event: TilawaEvent, part: Int): Heard? = when (event) {
         is TilawaEvent.Position -> event.observed.firstOrNull()?.takeIf { event.state == "locked" }?.let {
-            Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at))
+            Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at), clear = it.per <= CLEAR)
         }
         is TilawaEvent.Checker -> when (event.errorClass) {
             "omitted_word", "skipped_passage" -> ReviewKind.MISSED
@@ -209,6 +211,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         const val KEPT_PIECES = 50
         /** Nothing recited for this long: the microphone is not left open. */
         const val QUIET_MS = 90_000L
+        /** Up to this share of the sounds off, a place is heard clearly. */
+        const val CLEAR = 0.12
         /** How long the bar speaks of a word to look at again while the recitation goes on. */
         const val TOLD_MS = 8_000L
 

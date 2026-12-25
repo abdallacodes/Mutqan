@@ -40,6 +40,16 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
 
     fun isMarker(wordId: Int): Boolean = wordId == lastOf(ayahOf(wordId)) + 1
 
+    fun isFirst(wordId: Int): Boolean = wordId == firstWord[ayahOf(wordId)]
+
+    /** The word read before [wordId], which may be the last of the verse before; 0 before the first of all. */
+    fun before(wordId: Int): Int = if (wordId > 1 && isMarker(wordId - 1)) wordId - 2 else wordId - 1
+
+    fun after(wordId: Int): Int = if (isMarker(wordId + 1)) wordId + 2 else wordId + 1
+
+    /** How many words, number markers left out. */
+    fun count(words: IntRange): Int = words.count { !isMarker(it) }
+
     private companion object {
         const val SURAHS = 114
     }
@@ -59,8 +69,16 @@ data class ReviewItem(val kind: ReviewKind, val firstWordId: Int, val lastWordId
 
 /** What the listener says as the recitation goes on, with no more of it than the page needs. */
 sealed interface Heard {
-    /** The words [from] to [to] have been recited; [withdrawn] were thought to be and are not. */
-    data class Place(val from: WordAt, val to: WordAt, val withdrawn: List<WordAt> = emptyList()) : Heard
+    /**
+     * The words [from] to [to] have been heard; [withdrawn] were thought to be and are not. [clear]: they were heard well
+     * enough to be sure of the place.
+     */
+    data class Place(
+        val from: WordAt,
+        val to: WordAt,
+        val withdrawn: List<WordAt> = emptyList(),
+        val clear: Boolean = true
+    ) : Heard
 
     /**
      * A possible mistake at [at]. It counts once [sure]; [over] says it was none (the reader put it right, or it could not
@@ -72,23 +90,43 @@ sealed interface Heard {
 /**
  * One recitation as heard so far. What was recited is [read] (word ids, the number marker of a finished verse with them) and
  * is shown on the covered page. What was passed over stays covered, so the reader can still go back and say it.
+ *
+ * From memory the order is what counts. The listener names the place of whatever it hears, so a wrong word that stands
+ * elsewhere is heard there: it is not shown there unless the reader goes on from it for a while ([HELD_FAR]). And words
+ * that were not heard while the reader went on past them are something to look at, whatever the listener makes of them.
  */
 class ReciteTake private constructor(
     private val ids: WordIds,
     val read: Set<Int>,
     private val doubts: Map<String, Doubted>,
-    /** The first word of the stretch being recited, and the earliest one heard: nothing before it is a mistake. */
+    /** Where the reader last went on after a jump, and the earliest word heard: nothing before it is a mistake. */
     private val stretch: Int,
     private val earliest: Int,
     /** The word reached, 0 before any is heard. */
-    val at: Int
+    val at: Int,
+    /** Words heard out of order, not shown so far; [strayed]: and others before them, elsewhere. */
+    private val held: IntRange?,
+    private val strayed: Boolean
 ) {
-    private class Doubted(val item: ReviewItem, val sure: Boolean)
+    /** [own]: not the listener's, but a gap seen here. */
+    private class Doubted(val kind: ReviewKind, val word: Int, val sure: Boolean, val own: Boolean = false)
 
-    constructor(ids: WordIds) : this(ids, emptySet(), emptyMap(), 0, Int.MAX_VALUE, 0)
+    constructor(ids: WordIds) : this(ids, emptySet(), emptyMap(), 0, Int.MAX_VALUE, 0, null, false)
 
     /** What to look at again, in the order of the Mushaf. */
-    val review: List<ReviewItem> = doubts.values.filter { it.sure }.map { it.item }.distinct().sortedBy { it.firstWordId }
+    val review: List<ReviewItem> = buildList {
+        val furthest = read.maxOrNull() ?: 0
+        val sure = doubts.values.filter { it.sure && !(it.own && it.word in read) }
+        for (d in sure.sortedWith(compareBy({ it.word }, { it.kind }))) {
+            val end = if (d.kind == ReviewKind.MISSED || d.own) gapEnd(d.word, furthest) else d.word
+            // The listener's own word on it says more.
+            if (d.own && sure.any { !it.own && it.word in d.word..end }) continue
+            val item = ReviewItem(d.kind, d.word, end)
+            // Two doubts within one gap are the one gap.
+            val before = lastOrNull { it.kind == item.kind }
+            if (before == null || item.firstWordId > before.lastWordId) add(item)
+        }
+    }
 
     /** The words of [review], for marking them on the page. */
     val reviewWords: Set<Int> = review.flatMapTo(HashSet()) { it.firstWordId..it.lastWordId }
@@ -101,29 +139,67 @@ class ReciteTake private constructor(
     }
 
     private fun reach(place: Heard.Place): ReciteTake {
-        val from = ids.of(place.from)
+        val start = ids.of(place.from)
         val to = ids.of(place.to)
-        if (from == 0 || to < from) return this
+        if (start == 0 || to < start) return this
+        val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
+        // It goes on from words held before.
+        val from = if (held != null && start > held.first && (start in held || ids.before(start) == held.last)) held.first else start
+        val inOrder = from in kept || ids.before(from) in kept
+        val enough = when {
+            kept.isEmpty() -> if (ids.isFirst(from)) 1 else HELD_NEAR
+            inOrder -> 1
+            from > at && ids.count(at + 1 until from) <= NEAR -> HELD_NEAR
+            place.clear -> HELD_FAR
+            else -> HELD_UNCLEAR
+        }
+        val words = ids.count(from..to)
+        val elsewhere = strayed || (held != null && held.first != from)
+        if (words < enough) return changed(read = kept, held = from..to, strayed = elsewhere)
+        // A word or two said over, or a wrong word that stands in what was read: the reader has not moved there.
+        if (words < SAID_OVER && to != at && (from..to).all { it in kept }) return changed(read = kept, held = null, strayed = true)
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
-        val back = place.withdrawn.mapTo(HashSet()) { ids.of(it) }
-        return ReciteTake(ids, read - back + (from..end), doubts, from, minOf(earliest, from), to)
+        val first = minOf(earliest, from)
+        if (inOrder) return ReciteTake(ids, kept + (from..end), doubts, stretch, first, to, null, false)
+        val shown = doubts.values.fold(kept) { shown, d -> if (d.word >= stretch) unopened(shown, d, from) else shown }
+        val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
+        val noted = if (gap == 0) doubts
+        else doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = true, own = true))
+        return ReciteTake(ids, shown + (from..end), noted, from, first, to, null, false)
     }
 
     private fun doubt(d: Heard.Doubt): ReciteTake {
         val word = ids.of(d.at)
-        if (d.over || word == 0 || word < earliest) {
-            return if (d.id in doubts) ReciteTake(ids, read, doubts - d.id, stretch, earliest, at) else this
-        }
-        // The first time it is spoken of the reader has just gone on past the gap, so that is where the gap ends.
-        val item = doubts[d.id]?.item?.copy(kind = d.kind) ?: ReviewItem(
-            kind = d.kind,
-            firstWordId = word,
-            lastWordId = if (d.kind == ReviewKind.MISSED && stretch > word) lastBefore(stretch) else word
-        )
-        // A verse begins and is broken off for another: its opening sounds had counted as read.
-        val shown = if (d.sure && d.kind == ReviewKind.MISSED && stretch > word) read - (word until stretch) else read
-        return ReciteTake(ids, shown, doubts + (d.id to Doubted(item, d.sure || doubts[d.id]?.sure == true)), stretch, earliest, at)
+        if (d.over || word == 0 || word < earliest) return if (d.id in doubts) changed(doubts = doubts - d.id) else this
+        val sureBefore = doubts[d.id]?.sure == true
+        val doubted = Doubted(d.kind, word, d.sure || sureBefore)
+        return changed(read = if (sureBefore) read else unopened(read, doubted, stretch), doubts = doubts + (d.id to doubted))
     }
 
-    private fun lastBefore(wordId: Int): Int = if (ids.isMarker(wordId - 1)) wordId - 2 else wordId - 1
+    /** A verse begins and is broken off for another, at [next]: its opening sounds had counted as read. */
+    private fun unopened(read: Set<Int>, d: Doubted, next: Int): Set<Int> =
+        if (d.sure && d.kind == ReviewKind.MISSED && d.word < next) read - (d.word until next) else read
+
+    /** The last word of the gap that begins at [word]: up to where the reader went on, or [word] alone until they have. */
+    private fun gapEnd(word: Int, furthest: Int): Int =
+        (word + 1..furthest).firstOrNull { it in read }?.let { maxOf(word, ids.before(it)) } ?: word
+
+    private fun changed(
+        read: Set<Int> = this.read,
+        doubts: Map<String, Doubted> = this.doubts,
+        held: IntRange? = this.held,
+        strayed: Boolean = this.strayed
+    ) = ReciteTake(ids, read, doubts, stretch, earliest, at, held, strayed)
+
+    private companion object {
+        /** A gap of so many words is a slip in reading on, not another place. */
+        const val NEAR = 2
+        /** Going on more words ahead than this is taken for a choice to recite elsewhere, not for words forgotten. */
+        const val GAP = 20
+        /** How many words in a row show that the reader really goes on there: after such a gap, elsewhere, and elsewhere when heard badly. */
+        const val HELD_NEAR = 2
+        const val HELD_FAR = 5
+        const val HELD_UNCLEAR = 8
+        const val SAID_OVER = 4
+    }
 }

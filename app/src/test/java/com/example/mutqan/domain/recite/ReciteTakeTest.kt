@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReciteTakeTest {
-    // Surah 1 has verses of 3 and 2 words, surah 2 one of 4 and one of 3. Each verse's number marker has an id too:
-    // 1:1 = 1..3 (4), 1:2 = 5..6 (7), 2:1 = 8..11 (12), 2:2 = 13..15 (16).
-    private val ids = WordIds(surahOf = intArrayOf(0, 1, 1, 2, 2), firstWord = intArrayOf(0, 1, 5, 8, 13, 17))
+    // Surah 1 has verses of 3 and 2 words, surah 2 of 4, 3, 5 and 4. Each verse's number marker has an id too:
+    // 1:1 = 1..3 (4), 1:2 = 5..6 (7), 2:1 = 8..11 (12), 2:2 = 13..15 (16), 2:3 = 17..21 (22), 2:4 = 23..26 (27).
+    private val ids = WordIds(surahOf = intArrayOf(0, 1, 1, 2, 2, 2, 2), firstWord = intArrayOf(0, 1, 5, 8, 13, 17, 23, 28))
 
     private fun place(surah: Int, ayah: Int, from: Int, to: Int = from, withdrawn: List<WordAt> = emptyList()) =
         Heard.Place(WordAt(surah, ayah, from), WordAt(surah, ayah, to), withdrawn)
@@ -78,18 +78,88 @@ class ReciteTakeTest {
 
     @Test
     fun `a verse passed over is one item, stays covered, and ends before its number`() {
-        val t = take(place(1, 1, 1, 3), place(1, 2, 1), place(2, 1, 1), doubt(WordAt(1, 2, 1), ReviewKind.MISSED))
+        val t = take(place(1, 1, 1, 3), place(1, 2, 1), place(2, 1, 1, 2), doubt(WordAt(1, 2, 1), ReviewKind.MISSED))
         assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 5, 6)), t.review)
-        assertEquals("the sound of its first word had been taken for read", setOf(1, 2, 3, 4, 8), t.read)
+        assertEquals("the sound of its first word had been taken for read", setOf(1, 2, 3, 4, 8, 9), t.read)
     }
 
     @Test
     fun `a gap keeps its end as the recitation goes on`() {
         val t = take(
-            place(1, 1, 1, 3), place(2, 1, 2), doubt(WordAt(1, 2, 1), ReviewKind.MISSED, sure = false),
+            place(1, 1, 1, 3), doubt(WordAt(1, 2, 1), ReviewKind.MISSED), place(2, 1, 1, 2), place(2, 1, 1, 4),
             place(2, 2, 1, 3), doubt(WordAt(1, 2, 1), ReviewKind.MISSED)
         )
-        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 5, 8)), t.review)
+        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 5, 6)), t.review)
+    }
+
+    @Test
+    fun `a wrong word that stands elsewhere is not shown there, and only the word it took the place of is marked`() {
+        // As heard on 25 December 2026: one word of a later place said instead of the next one, then on in order.
+        val start = take(place(1, 1, 1, 3), place(1, 2, 1, 2))
+        val wrong = start.hear(place(2, 3, 5)).hear(doubt(WordAt(2, 1, 1), ReviewKind.MISSED))
+        assertEquals("nothing new is shown", start.read, wrong.read)
+        assertEquals("and the reader has not moved", start.at, wrong.at)
+        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 8, 8)), wrong.review)
+        val on = wrong.hear(doubt(WordAt(2, 1, 1))).hear(Heard.Place(WordAt(2, 1, 2), WordAt(2, 1, 4)))
+        assertEquals(start.read + setOf(9, 10, 11, 12), on.read)
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 8, 8)), on.review)
+    }
+
+    @Test
+    fun `a reader who goes on from another place is followed there`() {
+        val start = take(place(1, 1, 1, 3))
+        val four = start.hear(place(2, 2, 1, 3)).hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 1)))
+        assertEquals("four words are not enough", start.read, four.read)
+        val five = four.hear(Heard.Place(WordAt(2, 3, 2), WordAt(2, 3, 2)))
+        assertEquals("the fifth shows them all, also those the listener named before", start.read + (13..18), five.read)
+        assertEquals(18, five.at)
+        assertEquals("what was passed over on the way is noted", listOf(ReviewItem(ReviewKind.MISSED, 5, 11)), five.review)
+        val unclear = four.hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 2), clear = false))
+        assertEquals("heard badly, it takes more", start.read, unclear.read)
+    }
+
+    @Test
+    fun `a word passed over needs the next two to be sure of`() {
+        val start = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1))
+        val one = start.hear(place(2, 1, 3))
+        assertEquals(start.read, one.read)
+        assertEquals(start.read + setOf(10, 11, 12), one.hear(place(2, 1, 3, 4)).read)
+    }
+
+    @Test
+    fun `a word the reader went past unheard is noted, though the listener says nothing sure of it`() {
+        val start = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1))
+        val missed = start.hear(place(2, 1, 3)).hear(place(2, 1, 3, 4))
+        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 9, 9)), missed.review)
+        // Heard on the emulator: the listener suspects a wrong word there and drops it as uncertain.
+        val other = start.hear(place(2, 4, 2)).hear(doubt(WordAt(2, 1, 2), sure = false))
+            .hear(doubt(WordAt(2, 1, 2), sure = false, over = true)).hear(place(2, 1, 3, 4))
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 9, 9)), other.review)
+        assertEquals("one place, one note", listOf(ReviewItem(ReviewKind.EXTRA, 9, 9)), missed.hear(doubt(WordAt(2, 1, 2), ReviewKind.EXTRA)).review)
+        assertTrue("said after all", missed.hear(place(2, 1, 2)).review.isEmpty())
+    }
+
+    @Test
+    fun `a missed word said after all stays shown when the listener speaks of it again`() {
+        val t = take(
+            place(1, 1, 1, 3), place(2, 1, 1, 2), doubt(WordAt(1, 2, 1), ReviewKind.MISSED), place(1, 2, 1, 2),
+            doubt(WordAt(1, 2, 1), ReviewKind.MISSED)
+        )
+        assertTrue(t.read.containsAll(setOf(5, 6, 7)))
+    }
+
+    @Test
+    fun `a word said over does not move the reader, a passage said over does`() {
+        val t = take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1, 4))
+        assertEquals(11, t.hear(place(1, 1, 2)).at)
+        assertEquals(6, t.hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))).at)
+        assertEquals("and from there on in order", 13, t.hear(place(1, 1, 2)).hear(place(2, 2, 1)).at)
+    }
+
+    @Test
+    fun `starting in the middle of a verse takes two words`() {
+        assertTrue(take(place(2, 3, 2)).read.isEmpty())
+        assertEquals(setOf(18, 19), take(place(2, 3, 2), place(2, 3, 2, 3)).read)
     }
 
     @Test
@@ -102,7 +172,7 @@ class ReciteTakeTest {
     @Test
     fun `the same place noted twice is listed once, in the order of the Mushaf`() {
         val t = take(
-            place(1, 1, 1, 3), place(2, 1, 1, 4),
+            place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 1, 1, 4),
             doubt(WordAt(2, 1, 3), id = "x"), doubt(WordAt(1, 1, 2), id = "y"), doubt(WordAt(2, 1, 3), id = "z")
         )
         assertEquals(listOf(2, 10), t.review.map { it.firstWordId })
