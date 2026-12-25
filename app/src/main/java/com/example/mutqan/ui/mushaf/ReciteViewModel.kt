@@ -11,6 +11,7 @@ import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
 import com.example.mutqan.domain.recite.ReviewItem
 import com.example.mutqan.domain.recite.ReviewKind
+import com.example.mutqan.domain.recite.VoiceMeter
 import com.example.mutqan.domain.recite.WordAt
 import com.example.mutqan.domain.recite.WordIds
 import com.example.mutqan.quran.QuranRepository
@@ -132,21 +133,24 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _state.update { it.copy(phase = RecitePhase.LISTENING, take = take) }
                 val recent = ArrayDeque<FloatArray>()
+                val voice = VoiceMeter()
                 var lastWordAt = SystemClock.elapsedRealtime()
                 for (pcm in sound) {
                     recent.addLast(pcm)
                     if (recent.size > KEPT_PIECES) recent.removeFirst()
                     val before = take.at
-                    take = heard(take, session.pushAudio(pcm, ReciteSound.RATE), part)
+                    take = heard(take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + voice.hear(pcm))
                     // Into the next surah: a listening of its own, given the last moments so its first words are not lost.
                     val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
                     if (here != 0 && here != session.passage?.surah) {
                         val next = session(here, 1, policy)
-                        take = heard(take, session.end(), part)
+                        take = heard(take, session.end().mapNotNull { heardOf(it, part) })
                         session.dispose()
                         session = next
                         part++
-                        for (piece in recent) take = heard(take, session.pushAudio(piece, ReciteSound.RATE), part)
+                        for (piece in recent) {
+                            take = heard(take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
+                        }
                     }
                     if (take.at != before) lastWordAt = SystemClock.elapsedRealtime()
                     else if (on && SystemClock.elapsedRealtime() - lastWordAt > QUIET_MS) {
@@ -154,7 +158,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                         on = false
                     }
                 }
-                heard(take, session.end(), part)
+                heard(take, session.end().mapNotNull { heardOf(it, part) })
             }
         } finally {
             withContext(NonCancellable) { session.dispose() }
@@ -167,11 +171,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         return ReciteEngine.start(getApplication(), Passage(surah, fromAyah, last), policy)
     }
 
-    /** [part] tells apart the listenings of one recitation, whose doubts may go by the same names. */
-    private suspend fun heard(before: ReciteTake, events: List<TilawaEvent>, part: Int): ReciteTake {
-        val told = events.mapNotNull { heardOf(it, part) }
-        if (told.isEmpty()) return before
+    private suspend fun heard(before: ReciteTake, told: List<Heard>): ReciteTake {
         val take = told.fold(before) { t, h -> t.hear(h) }
+        if (take === before) return before
         val new = take.review.lastOrNull { item -> before.review.none { it.firstWordId == item.firstWordId } }
         val page = if (take.at == before.at) null
         else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
@@ -187,6 +189,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         return take
     }
 
+    /** [part] tells apart the listenings of one recitation, whose doubts may go by the same names. */
     private fun heardOf(event: TilawaEvent, part: Int): Heard? = when (event) {
         is TilawaEvent.Position -> event.observed.firstOrNull()?.takeIf { event.state == "locked" }?.let {
             Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at), off = it.per)

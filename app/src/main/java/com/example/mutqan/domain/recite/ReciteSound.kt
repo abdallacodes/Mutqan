@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.sqrt
 
 /** The sound of a recitation, a tenth of a second at a time, as the listener takes it: 16 kHz, one channel. Never stored. */
 object ReciteSound {
@@ -56,5 +57,33 @@ object ReciteSound {
             send(FloatArray(PIECE) { if (it < n) pcm.get() / 32768f else 0f })
             delay(100)
         }
+    }
+}
+
+/**
+ * How much of the sound held the reader's voice: what is not far quieter than the loudest of late. The loudest is forgotten
+ * slowly, so that a room's own noise is not taken for a voice while the reader is thinking.
+ */
+class VoiceMeter {
+    private var samples = 0L
+    private var voiced = 0L
+    private var loudest = 0f
+
+    fun hear(pcm: FloatArray): Heard.Time {
+        var sum = 0f
+        for (x in pcm) sum += x * x
+        val loud = if (pcm.isEmpty()) 0f else sqrt(sum / pcm.size)
+        loudest = maxOf(loudest * FORGET, loud)
+        samples += pcm.size
+        if (loud > LEAST && loud > loudest * SHARE) voiced += pcm.size
+        return Heard.Time(samples * 1000 / ReciteSound.RATE, voiced * 1000 / ReciteSound.RATE)
+    }
+
+    private companion object {
+        /** Quieter than this is a still room. */
+        const val LEAST = 0.002f
+        const val SHARE = 0.2f
+        /** Per tenth of a second: by half in 140 seconds. */
+        const val FORGET = 0.9995f
     }
 }

@@ -2,6 +2,7 @@ package com.example.mutqan.domain.recite
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -197,5 +198,93 @@ class ReciteTakeTest {
             doubt(WordAt(2, 1, 3), id = "x"), doubt(WordAt(1, 1, 2), id = "y"), doubt(WordAt(2, 1, 3), id = "z")
         )
         assertEquals(listOf(2, 10), t.review.map { it.firstWordId })
+    }
+
+    private fun time(ms: Long, voicedMs: Long = 0) = Heard.Time(ms, voicedMs)
+
+    /** Two words of 2:1 read, then a word that stands elsewhere. */
+    private val stuck = arrayOf(place(2, 1, 1), place(2, 1, 1, 2), place(1, 2, 2), time(1000))
+
+    @Test
+    fun `a reader who says another word and stops is shown the word due, still covered`() {
+        assertTrue("the listener may think better of it", take(*stuck, time(1600)).review.isEmpty())
+        val t = take(*stuck, time(1700))
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 10, 10)), t.review)
+        assertEquals(setOf(8, 9), t.read)
+    }
+
+    @Test
+    fun `the mark goes when the word is said, and stays while the reader comes to it again`() {
+        val marked = take(*stuck, time(1700))
+        assertTrue(marked.hear(place(2, 1, 1, 3)).review.isEmpty())
+        assertEquals("the last word again", listOf(10), marked.hear(place(2, 1, 1, 2)).review.map { it.firstWordId })
+        val later = take(place(2, 1, 1, 4), place(2, 2, 1), place(1, 2, 2), time(1000), time(1700))
+        assertEquals(listOf(14), later.review.map { it.firstWordId })
+        val again = later.hear(place(2, 1, 1, 4))
+        assertEquals(11, again.at)
+        assertEquals(listOf(14), again.review.map { it.firstWordId })
+        assertTrue(again.hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 2))).review.isEmpty())
+    }
+
+    @Test
+    fun `where a verse begins the mark waits longer, and after a surah's end none comes`() {
+        val verse = arrayOf(place(2, 1, 1, 4), place(1, 2, 2), time(1000))
+        assertTrue(take(*verse, time(3900)).review.isEmpty())
+        assertEquals(listOf(13), take(*verse, time(4000)).review.map { it.firstWordId })
+        assertTrue(take(place(1, 1, 1, 3), place(1, 2, 1, 2), place(2, 3, 3), time(1000), time(9000, 9000)).review.isEmpty())
+    }
+
+    @Test
+    fun `a long time of voice without a new word is marked, and silence is not`() {
+        val t = take(place(2, 1, 1), place(2, 1, 1, 2), time(100, 100))
+        assertTrue(t.hear(time(60_000, 5000)).review.isEmpty())
+        assertEquals(listOf(10), t.hear(time(60_000, 5100)).review.map { it.firstWordId })
+        val on = t.hear(place(2, 1, 1, 3)).hear(time(5000, 5000))
+        assertTrue("counted from the last word", on.hear(time(9900, 9900)).review.isEmpty())
+    }
+
+    @Test
+    fun `the last words said over are no mistake`() {
+        val t = take(place(2, 1, 1, 3), place(2, 1, 2), time(1000, 1000), place(2, 1, 2, 3), time(2000, 2000), time(4000, 4000))
+        assertTrue(t.review.isEmpty())
+    }
+
+    @Test
+    fun `a word that does not fit is not shown for being heard twice, and is marked`() {
+        val bad = place(2, 1, 1, 3).copy(off = 0.3)
+        val t = take(place(2, 1, 1, 2), bad, bad, time(1000), time(1700))
+        assertEquals(setOf(8, 9), t.read)
+        assertEquals(listOf(10), t.review.map { it.firstWordId })
+        assertEquals("heard better", setOf(8, 9, 10), t.hear(place(2, 1, 1, 3)).read)
+    }
+
+    @Test
+    fun `a suspicion of the word due is enough, unless it is dropped at once`() {
+        val word = WordAt(2, 1, 3)
+        val t = take(place(2, 1, 1, 2), doubt(word, sure = false), time(1000))
+        assertEquals(listOf(10), t.hear(time(1700)).review.map { it.firstWordId })
+        assertTrue(t.hear(doubt(word, sure = false, over = true)).hear(time(1700)).review.isEmpty())
+        val marked = t.hear(time(1700)).hear(doubt(word, sure = false, over = true))
+        assertEquals("once shown it waits for the word", listOf(10), marked.review.map { it.firstWordId })
+    }
+
+    @Test
+    fun `time alone changes nothing to look at`() {
+        val t = take(place(2, 1, 1, 2), time(100, 100))
+        assertSame(t, t.hear(time(200, 200)))
+        val end = take(place(1, 1, 1, 3), place(1, 2, 1, 2), time(100, 100))
+        assertSame("nothing is due after a surah's end", end, end.hear(time(9000, 9000)))
+    }
+
+    @Test
+    fun `a voice is told from the room`() {
+        val voice = FloatArray(1600) { if (it % 2 == 0) 0.1f else -0.1f }
+        val room = FloatArray(1600) { if (it % 2 == 0) 0.01f else -0.01f }
+        val meter = VoiceMeter()
+        assertEquals(time(100, 100), meter.hear(voice))
+        repeat(899) { meter.hear(room) }
+        assertEquals(time(90_100, 100), meter.hear(room))
+        assertEquals(time(90_200, 200), meter.hear(voice))
+        assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.001f }))
     }
 }
