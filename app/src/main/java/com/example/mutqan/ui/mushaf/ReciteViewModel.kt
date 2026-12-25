@@ -189,7 +189,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun heardOf(event: TilawaEvent, part: Int): Heard? = when (event) {
         is TilawaEvent.Position -> event.observed.firstOrNull()?.takeIf { event.state == "locked" }?.let {
-            Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at), clear = it.per <= CLEAR)
+            Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at), off = it.per)
         }
         is TilawaEvent.Checker -> when (event.errorClass) {
             "omitted_word", "skipped_passage" -> ReviewKind.MISSED
@@ -211,8 +211,6 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         const val KEPT_PIECES = 50
         /** Nothing recited for this long: the microphone is not left open. */
         const val QUIET_MS = 90_000L
-        /** Up to this share of the sounds off, a place is heard clearly. */
-        const val CLEAR = 0.12
         /** How long the bar speaks of a word to look at again while the recitation goes on. */
         const val TOLD_MS = 8_000L
 

@@ -70,14 +70,14 @@ data class ReviewItem(val kind: ReviewKind, val firstWordId: Int, val lastWordId
 /** What the listener says as the recitation goes on, with no more of it than the page needs. */
 sealed interface Heard {
     /**
-     * The words [from] to [to] have been heard; [withdrawn] were thought to be and are not. [clear]: they were heard well
-     * enough to be sure of the place.
+     * The words [from] to [to] have been heard; [withdrawn] were thought to be and are not. [off]: how much of what was
+     * heard does not fit them, 0 to 1.
      */
     data class Place(
         val from: WordAt,
         val to: WordAt,
         val withdrawn: List<WordAt> = emptyList(),
-        val clear: Boolean = true
+        val off: Double = 0.0
     ) : Heard
 
     /**
@@ -94,6 +94,9 @@ sealed interface Heard {
  * From memory the order is what counts. The listener names the place of whatever it hears, so a wrong word that stands
  * elsewhere is heard there: it is not shown there unless the reader goes on from it for a while ([HELD_FAR]). And words
  * that were not heard while the reader went on past them are something to look at, whatever the listener makes of them.
+ *
+ * When the reader leaves for another surah, the listener first stretches the old place by a word or more that does not fit.
+ * So a word that adds to what does not fit waits until those after it fit ([Fit]).
  */
 class ReciteTake private constructor(
     private val ids: WordIds,
@@ -106,12 +109,16 @@ class ReciteTake private constructor(
     val at: Int,
     /** Words heard out of order, not shown so far; [strayed]: and others before them, elsewhere. */
     private val held: IntRange?,
-    private val strayed: Boolean
+    private val strayed: Boolean,
+    private val fit: Fit?
 ) {
+    /** How well the stretch from [start] fitted when last heard: [off] in words, and how many times running it got no worse. */
+    private class Fit(val start: Int, val words: Int, val off: Double, val steady: Int)
+
     /** [own]: not the listener's, but a gap seen here. */
     private class Doubted(val kind: ReviewKind, val word: Int, val sure: Boolean, val own: Boolean = false)
 
-    constructor(ids: WordIds) : this(ids, emptySet(), emptyMap(), 0, Int.MAX_VALUE, 0, null, false)
+    constructor(ids: WordIds) : this(ids, emptySet(), emptyMap(), 0, Int.MAX_VALUE, 0, null, false, null)
 
     /** What to look at again, in the order of the Mushaf. */
     val review: List<ReviewItem> = buildList {
@@ -143,6 +150,7 @@ class ReciteTake private constructor(
         val to = ids.of(place.to)
         if (start == 0 || to < start) return this
         val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
+        val fit = fitOf(start, to, place.off)
         // It goes on from words held before.
         val from = if (held != null && start > held.first && (start in held || ids.before(start) == held.last)) held.first else start
         val inOrder = from in kept || ids.before(from) in kept
@@ -150,22 +158,31 @@ class ReciteTake private constructor(
             kept.isEmpty() -> if (ids.isFirst(from)) 1 else HELD_NEAR
             inOrder -> 1
             from > at && ids.count(at + 1 until from) <= NEAR -> HELD_NEAR
-            place.clear -> HELD_FAR
+            place.off <= CLEAR -> HELD_FAR
             else -> HELD_UNCLEAR
         }
         val words = ids.count(from..to)
         val elsewhere = strayed || (held != null && held.first != from)
-        if (words < enough) return changed(read = kept, held = from..to, strayed = elsewhere)
+        if (words < enough) return changed(read = kept, held = from..to, strayed = elsewhere, fit = fit)
         // A word or two said over, or a wrong word that stands in what was read: the reader has not moved there.
-        if (words < SAID_OVER && to != at && (from..to).all { it in kept }) return changed(read = kept, held = null, strayed = true)
+        if (words < SAID_OVER && to != at && (from..to).all { it in kept }) return changed(read = kept, held = null, strayed = true, fit = fit)
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
         val first = minOf(earliest, from)
-        if (inOrder) return ReciteTake(ids, kept + (from..end), doubts, stretch, first, to, null, false)
+        if (inOrder && fit.steady < (if (place.off <= CLEAR) 1 else 2)) return changed(read = kept, fit = fit)
+        if (inOrder) return ReciteTake(ids, kept + (from..end), doubts, stretch, first, to, null, false, fit)
         val shown = doubts.values.fold(kept) { shown, d -> if (d.word >= stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
         val noted = if (gap == 0) doubts
         else doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = true, own = true))
-        return ReciteTake(ids, shown + (from..end), noted, from, first, to, null, false)
+        return ReciteTake(ids, shown + (from..end), noted, from, first, to, null, false, fit)
+    }
+
+    private fun fitOf(start: Int, to: Int, share: Double): Fit {
+        val before = fit?.takeIf { it.start == start }
+        val words = ids.count(start..to)
+        val off = share * words
+        val worse = off - (before?.off ?: 0.0) > STEADY * maxOf(1, words - (before?.words ?: 0))
+        return Fit(start, words, off, if (worse) 0 else (before?.steady ?: 0) + 1)
     }
 
     private fun doubt(d: Heard.Doubt): ReciteTake {
@@ -188,8 +205,9 @@ class ReciteTake private constructor(
         read: Set<Int> = this.read,
         doubts: Map<String, Doubted> = this.doubts,
         held: IntRange? = this.held,
-        strayed: Boolean = this.strayed
-    ) = ReciteTake(ids, read, doubts, stretch, earliest, at, held, strayed)
+        strayed: Boolean = this.strayed,
+        fit: Fit? = this.fit
+    ) = ReciteTake(ids, read, doubts, stretch, earliest, at, held, strayed, fit)
 
     private companion object {
         /** A gap of so many words is a slip in reading on, not another place. */
@@ -201,5 +219,8 @@ class ReciteTake private constructor(
         const val HELD_FAR = 5
         const val HELD_UNCLEAR = 8
         const val SAID_OVER = 4
+        /** Up to this share of the sounds off, a place is heard clearly; up to this much of a word off, a word fits. */
+        const val CLEAR = 0.12
+        const val STEADY = 0.15
     }
 }

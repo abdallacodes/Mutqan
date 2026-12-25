@@ -114,7 +114,7 @@ class ReciteTakeTest {
         assertEquals("the fifth shows them all, also those the listener named before", start.read + (13..18), five.read)
         assertEquals(18, five.at)
         assertEquals("what was passed over on the way is noted", listOf(ReviewItem(ReviewKind.MISSED, 5, 11)), five.review)
-        val unclear = four.hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 2), clear = false))
+        val unclear = four.hear(Heard.Place(WordAt(2, 2, 1), WordAt(2, 3, 2), off = 0.3))
         assertEquals("heard badly, it takes more", start.read, unclear.read)
     }
 
@@ -146,6 +146,27 @@ class ReciteTakeTest {
             doubt(WordAt(1, 2, 1), ReviewKind.MISSED)
         )
         assertTrue(t.read.containsAll(setOf(5, 6, 7)))
+    }
+
+    @Test
+    fun `leaving for another surah shows nothing more of the one left`() {
+        // As heard when al-Falaq is left after its second verse for al-Ikhlas: its third is stretched over what does not fit.
+        val left = take(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 3)))
+        val before = left.hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 3, 1), off = 0.03))
+            .hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 3, 1), off = 0.17))
+            .hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 3, 2), off = 0.30))
+        assertEquals(left.read, before.read)
+        val gone = before.hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2)))
+        assertEquals(left.read + (1..7), gone.read)
+        assertEquals(6, gone.at)
+        assertTrue("going back is a choice", gone.review.isEmpty())
+    }
+
+    @Test
+    fun `a word that fits badly is shown once those after it fit`() {
+        val t = take(Heard.Place(WordAt(2, 1, 1), WordAt(2, 1, 3)), Heard.Place(WordAt(2, 1, 1), WordAt(2, 1, 4), off = 0.09))
+        assertFalse(11 in t.read)
+        assertEquals((8..13).toSet(), t.hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 1), off = 0.075)).read)
     }
 
     @Test
