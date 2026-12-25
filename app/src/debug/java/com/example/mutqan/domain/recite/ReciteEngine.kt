@@ -3,6 +3,7 @@ package com.example.mutqan.domain.recite
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -68,6 +69,9 @@ object ReciteEngine {
     private var closing: Job? = null
     private var watchingMemory = false
 
+    /** A 32-bit phone gets the app without the listener's native code: nothing of it is offered there. */
+    val isSupported: Boolean get() = Process.is64Bit()
+
     fun isDownloaded(context: Context): Boolean {
         val sizes = File(context.noBackupFilesDir, "tilawa").walk().filter { it.isFile }.map { it.length() }.toSet()
         return sizes.containsAll(FILES)
@@ -79,7 +83,7 @@ object ReciteEngine {
         idle?.cancel()
         idle = null
         Log.i(TAG, "held by $holders, loaded=${engine != null}")
-        if (engine == null && isDownloaded(context)) prepare(context)
+        if (engine == null && isSupported && isDownloaded(context)) prepare(context)
     }
 
     /** That page is gone, or the app went to the background. */
@@ -101,6 +105,7 @@ object ReciteEngine {
 
     /** Loads the engine, downloading its files first when they are missing. Calling it again returns the same engine. */
     fun prepare(context: Context): Deferred<Tilawa> {
+        check(isSupported) { "The recitation listener needs a 64-bit phone" }
         engine?.let { return it }
         val app = context.applicationContext
         watchMemory(app)

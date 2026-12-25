@@ -57,8 +57,6 @@ android {
             providers.gradleProperty("sideBySide").orNull?.let { copy ->
                 applicationIdSuffix = if (copy.isBlank()) ".test" else ".test.$copy"
                 versionNameSuffix = "-test"
-                // The recitation listener's native code is large: only 64-bit phones and the emulator.
-                ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             }
         }
         release {
@@ -90,6 +88,10 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    packaging {
+        // The recitation listener's native code is large, so 32-bit phones get the app without it (ReciteEngine.isSupported).
+        jniLibs.excludes += listOf("armeabi-v7a", "x86").flatMap { listOf("lib/$it/libonnxruntime*.so", "lib/$it/libtilawa.so") }
     }
     bundle {
         // The app switches its own language (Arabic first, English on request). With language splits Google Play

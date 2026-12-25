@@ -314,7 +314,8 @@ private fun ReciteTrialScreen(arabic: Boolean, model: ReciteTrialViewModel = vie
         Text(t("تجربة التسميع", "Recitation trial"), style = MaterialTheme.typography.headlineSmall)
 
         val mb = (ReciteEngine.DOWNLOAD_BYTES / 1_000_000.0).roundToInt()
-        when (val e = engine) {
+        if (!ReciteEngine.isSupported) Text(t("يحتاج المستمع إلى هاتف 64 بت", "The listener needs a 64-bit phone"))
+        else when (val e = engine) {
             is ReciteEngine.State.Off -> {
                 val here = remember(e) { ReciteEngine.isDownloaded(context) }
                 Text(if (here) t("المستمع غير محمَّل في الذاكرة", "Listener not loaded") else t("ملفات المستمع لم تُنزَّل بعد", "Listener not downloaded yet"))
