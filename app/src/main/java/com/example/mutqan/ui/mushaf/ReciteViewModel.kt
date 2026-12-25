@@ -10,6 +10,7 @@ import com.example.mutqan.domain.recite.Hearing
 import com.example.mutqan.domain.recite.HearingWatch
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
+import com.example.mutqan.domain.recite.ReciteKnock
 import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.RecitationsRepository
 import com.example.mutqan.domain.recite.ReciteLog
@@ -84,6 +85,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     /** When the latest thing to look at again was told. */
     private var toldAt = 0L
     @Volatile private var buzzes = false
+    @Volatile private var knocks = false
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
     /** The page the reader asked to go back to, until the listening has done so. */
@@ -100,14 +102,16 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Listens from the page [page] on. [covered]: no word is shown as it is said. [buzz]: the phone buzzes at a wrong word,
-     * as soon as the next one begins.
+     * Listens from the page [page] on. [covered]: no word is shown as it is said. [buzz], [knock]: how the phone tells of a
+     * wrong word, as soon as the next one begins.
      */
-    fun start(page: Int, covered: Boolean, buzz: Boolean) {
+    fun start(page: Int, covered: Boolean, buzz: Boolean, knock: Boolean) {
         if (job?.isActive == true) return
         on = true
         backTo = 0
         buzzes = buzz
+        knocks = knock
+        if (knock) ReciteKnock.load(getApplication())
         _level.value = 0f
         val mine = ++run
         _state.value = ReciteUiState(phase = RecitePhase.STARTING, covered = covered)
@@ -167,10 +171,13 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = ReciteUiState()
     }
 
-    override fun onCleared() { on = false }
+    override fun onCleared() {
+        on = false
+        ReciteKnock.release()
+    }
 
     private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, of: Listening, mine: Int): ReciteStop? {
-        val policy = if (buzzes) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
+        val policy = if (buzzes || knocks) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
         var take = ReciteTake(ids)
         var part = 0
         var session = session(surah, fromAyah, policy)
@@ -263,6 +270,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         if (new != null) {
             toldAt = now
             if (buzzes && on) ReciteBuzz.buzz(getApplication())
+            if (knocks && on) ReciteKnock.knock(getApplication())
         }
         _state.update {
             // One the reader has put right since, or has gone on from, is not told any more.

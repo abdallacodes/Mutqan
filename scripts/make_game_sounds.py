@@ -1,11 +1,13 @@
-"""Makes the sounds of «فوانيس» (the Practice game) from scratch, as sounds of nature: no musical tones, no music.
+"""Makes the sounds of «فوانيس» (the Practice game), and the knock of reciting aloud, from scratch, as sounds of nature: no
+musical tones, no music.
 
     python scripts/make_game_sounds.py
 
-Writes 16-bit mono WAV files to app/src/main/res/raw/game_*.wav. Every sound is shaped here from noise and the rising
+Writes 16-bit mono WAV files to app/src/main/res/raw (game_*.wav, recite_knock.wav). Every sound is shaped here from noise and the rising
 "plip" of a water drop (no recordings, nothing to license); the same seed gives the same files. No notes, scales, chords
 or melodies: water drops, a twig snapping, a candle blown out, wings, wind, sand, a heartbeat, a flame, a knock on wood,
-a splash, a stone into water, rain. The game plays them through SoundPool (`ui/game/GameSounds.kt`).
+a splash, a stone into water, rain. The game plays them through SoundPool (`ui/game/GameSounds.kt`), and so does reciting
+aloud its own (`domain/recite/ReciteKnock.kt`).
 """
 import array
 import math
@@ -256,6 +258,14 @@ def main():
     # A button: a pebble's soft tap.
     tap = envelope(bandpass(white(0.04), 2200, 3.0), 0.0003, 0.006)
     write('game_tap', finish(tap, 0.45, fade_out=0.01))
+
+    # Reciting aloud: a place to look at again. Two soft knocks of the knuckles on a door, the second a little weaker.
+    def rap(center):
+        wood = envelope(bandpass(white(0.13), center, 4.0), 0.0008, 0.022)
+        return add(wood, envelope(bandpass(white(0.13), center * 2.3, 3.0), 0.0008, 0.012), 0, 0.3)
+    knocks = rap(620)
+    add(knocks, rap(570), 0.17, 0.8)
+    write('recite_knock', finish(knocks, 0.6, fade_out=0.03))
 
 
 if __name__ == '__main__':

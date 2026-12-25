@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
 
 private fun megabytes(bytes: Long): Int = ((bytes + 500_000) / 1_000_000).toInt()
 
-/** Reciting aloud: what it does and its one download; once that is here, what the page shows and whether the phone buzzes. */
+/** Reciting aloud: what it does and its one download; once that is here, what the page shows and how the phone tells of a mistake. */
 @Composable
 internal fun ReciteSheet(
     engine: ReciteEngine.State,
@@ -66,6 +66,8 @@ internal fun ReciteSheet(
     onCovered: (Boolean) -> Unit,
     buzz: Boolean,
     onBuzz: (Boolean) -> Unit,
+    knock: Boolean,
+    onKnock: (Boolean) -> Unit,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
@@ -101,7 +103,10 @@ internal fun ReciteSheet(
                         onClick = { onCovered(true) }
                     )
                 }
-                BuzzSwitch(buzz, onBuzz)
+                Column {
+                    SignalSwitch(stringResource(R.string.recite_buzz), stringResource(R.string.recite_buzz_hint), buzz, onBuzz)
+                    SignalSwitch(stringResource(R.string.recite_knock), stringResource(R.string.recite_knock_hint), knock, onKnock)
+                }
             } else {
                 Text(
                     text = stringResource(R.string.recite_what),
@@ -161,7 +166,7 @@ internal fun ReciteSheet(
 }
 
 @Composable
-private fun BuzzSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+private fun SignalSwitch(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -172,12 +177,12 @@ private fun BuzzSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = stringResource(R.string.recite_buzz),
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = stringResource(R.string.recite_buzz_hint),
+                text = hint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

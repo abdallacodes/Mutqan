@@ -101,6 +101,7 @@ import com.example.mutqan.domain.recite.KeepReciteEngineReady
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
+import com.example.mutqan.domain.recite.ReciteKnock
 import com.example.mutqan.domain.recite.ReviewKind
 import android.Manifest
 import android.content.pm.PackageManager
@@ -428,6 +429,7 @@ fun MushafViewerScreen(
     val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val reciteEngine by ReciteEngine.state.collectAsState()
     val reciteBuzz by prefs.reciteBuzz.collectAsState(initial = true)
+    val reciteKnock by prefs.reciteKnock.collectAsState(initial = false)
     val reciteCovered by prefs.reciteCovered.collectAsState(initial = false)
     var showReciteSheet by remember { mutableStateOf(false) }
     if (coverOn && canRecite) KeepReciteEngineReady()
@@ -438,7 +440,7 @@ fun MushafViewerScreen(
         showHeader = false
         coverBarsHidden = false
         coverAgain()
-        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteCovered, reciteBuzz)
+        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteCovered, reciteBuzz, reciteKnock)
     }
     val micNeeded = stringResource(R.string.recite_mic_needed)
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -1375,6 +1377,11 @@ fun MushafViewerScreen(
             onBuzz = { on ->
                 coroutineScope.launch { prefs.setReciteBuzz(on) }
                 if (on) ReciteBuzz.buzz(context)
+            },
+            knock = reciteKnock,
+            onKnock = { on ->
+                coroutineScope.launch { prefs.setReciteKnock(on) }
+                if (on) ReciteKnock.knock(context)
             },
             onDownload = { ReciteEngine.download(context) },
             onCancel = { ReciteEngine.cancelDownload() },

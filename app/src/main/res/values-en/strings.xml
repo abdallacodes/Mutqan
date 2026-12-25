@@ -1656,6 +1656,8 @@
     <string name="recite_settings">Settings for reciting aloud</string>
     <string name="recite_buzz">Buzz at a place to review</string>
     <string name="recite_buzz_hint">The phone buzzes as soon as it is noticed, so you can repeat the place while reciting</string>
+    <string name="recite_knock">A soft sound at a place to review</string>
+    <string name="recite_knock_hint">Two knocks on wood, for when the phone stands before you and its buzz is not felt</string>
     <string name="recite_download">Download (%1$d MB)</string>
     <string name="recite_downloading">Downloading: %1$d of %2$d MB</string>
     <string name="recite_download_failed">The download failed. Check the connection and try again.</string>

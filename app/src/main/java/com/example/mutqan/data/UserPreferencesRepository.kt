@@ -53,6 +53,7 @@ class UserPreferencesRepository(private val context: Context) {
         private val KEY_MUSHAF_REVEAL     = booleanPreferencesKey("mushaf_reveal_steps")
         private val KEY_RECITE_COVERED    = booleanPreferencesKey("recite_page_covered")
         private val KEY_RECITE_BUZZ       = booleanPreferencesKey("recite_buzz")
+        private val KEY_RECITE_KNOCK      = booleanPreferencesKey("recite_knock")
         private val KEY_MUSHAF_BOOK       = booleanPreferencesKey("mushaf_book_view")
         private val KEY_MUSHAF_LAMP       = booleanPreferencesKey("mushaf_reading_lamp")
         private val KEY_MUSHAF_TWO_PAGE   = booleanPreferencesKey("mushaf_two_page")
@@ -179,6 +180,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setReciteBuzz(on: Boolean) {
         context.dataStore.edit { prefs -> prefs[KEY_RECITE_BUZZ] = on }
+    }
+
+    /** Whether it also knocks there, softly, for a phone on a stand, where a buzz is not felt. Off unless turned on. */
+    val reciteKnock: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[KEY_RECITE_KNOCK] ?: false }
+
+    suspend fun setReciteKnock(on: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KEY_RECITE_KNOCK] = on }
     }
 
     /**
