@@ -1,6 +1,5 @@
 package com.example.mutqan.ui.mushaf
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -30,7 +29,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,26 +37,21 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.mutqan.R
-import com.example.mutqan.data.SurahData
 import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
-import com.example.mutqan.domain.recite.ReviewItem
-import com.example.mutqan.domain.recite.ReviewKind
-import com.example.mutqan.quran.MushafSpan
 import com.example.mutqan.quran.QuranRepository
-import com.example.mutqan.quran.QuranWord
 import com.example.mutqan.ui.components.FolioSheetInsets
-import com.example.mutqan.ui.components.Hairline
-import com.example.mutqan.ui.components.MushafText
 import com.example.mutqan.ui.components.PaperChoice
 import com.example.mutqan.ui.components.PaperLink
 import com.example.mutqan.ui.components.PaperProgress
 import com.example.mutqan.ui.components.PaperSpace
 import com.example.mutqan.ui.components.PaperSwitch
 import com.example.mutqan.ui.components.PrimaryButton
+import com.example.mutqan.ui.recite.PlaceEntry
+import com.example.mutqan.ui.recite.PlaceWords
+import com.example.mutqan.ui.recite.label
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,6 +70,7 @@ internal fun ReciteSheet(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
     onStart: () -> Unit,
+    onHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ReciteSheetFrame(onDismiss) {
@@ -141,7 +135,10 @@ internal fun ReciteSheet(
                         icon = Icons.Filled.Mic,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    PaperLink(text = stringResource(R.string.recite_delete, total), onClick = onDelete, soft = true)
+                    Column {
+                        PaperLink(text = stringResource(R.string.recite_history_open), onClick = onHistory)
+                        PaperLink(text = stringResource(R.string.recite_delete, total), onClick = onDelete, soft = true)
+                    }
                 }
                 else -> {
                     if (engine is ReciteEngine.State.Failed && engine.downloading) {
@@ -203,6 +200,7 @@ internal fun ReciteReviewSheet(
     wordsRead: Int,
     places: List<NotedPlace>,
     onGo: (page: Int, ayahId: Int) -> Unit,
+    onHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ReciteSheetFrame(onDismiss) {
@@ -220,66 +218,26 @@ internal fun ReciteReviewSheet(
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 )
             }
-            items(places) { ReviewRow(it.item, putRight = it.putRight, onGo = onGo) }
+            items(places) { ReviewRow(it, onGo) }
+            item { PaperLink(text = stringResource(R.string.recite_history_open), onClick = onHistory) }
         }
     }
 }
 
 @Composable
-private fun ReviewRow(item: ReviewItem, putRight: Boolean, onGo: (page: Int, ayahId: Int) -> Unit) {
+private fun ReviewRow(noted: NotedPlace, onGo: (page: Int, ayahId: Int) -> Unit) {
     val context = LocalContext.current
-    // The words themselves with two before and two after, so the place is known at a glance; a long passage is cut short.
-    val found by produceState(emptyList<QuranWord>() to 0, item) {
-        value = withContext(Dispatchers.IO) {
-            val quran = QuranRepository.getInstance(context)
-            val last = minOf(item.lastWordId, item.firstWordId + MOST_WORDS - 1)
-            val words = quran.wordsByIds(((item.firstWordId - AROUND).coerceAtLeast(1)..last + AROUND).toList()).sortedBy { it.id }
-            words to (words.firstOrNull { it.id == item.firstWordId }?.let { quran.ayah(it.surah, it.ayah)?.id } ?: 0)
-        }
+    val place by produceState<PlaceWords?>(null, noted.item) {
+        value = withContext(Dispatchers.IO) { PlaceWords.of(noted.item, QuranRepository.getInstance(context)) }
     }
-    val (words, ayahId) = found
-    val first = words.firstOrNull { it.id == item.firstWordId } ?: return
-    val mark = MaterialTheme.colorScheme.error
-    val span = remember(words) {
-        val cut = item.lastWordId - item.firstWordId >= MOST_WORDS
-        if (cut) MushafSpan.of(words.filter { it.id < item.firstWordId + MOST_WORDS }) + MushafSpan.More else MushafSpan.of(words)
-    }
-    val colors = remember(words, mark) {
-        words.filter { it.id in item.firstWordId..item.lastWordId }.associate { it.id to mark }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button) { onGo(first.page, ayahId) }
-    ) {
-        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.peek_group_ayah_ref, SurahData.nameOf(first.surah), first.ayah),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
-                Text(
-                    text = stringResource(
-                        when (item.kind) {
-                            ReviewKind.MISSED -> R.string.recite_kind_missed
-                            ReviewKind.OTHER -> R.string.recite_kind_other
-                            ReviewKind.EXTRA -> R.string.recite_kind_extra
-                        }
-                    ) + if (putRight) " · " + stringResource(R.string.recite_put_right) else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            MushafText(span = span, size = 22.sp, wordColors = colors, maxLines = 3)
-        }
-        Hairline(Modifier.fillMaxWidth())
-    }
+    val found = place ?: return
+    val label = noted.item.kind.label() + if (noted.putRight) " · " + stringResource(R.string.recite_put_right) else ""
+    PlaceEntry(found, label, onGo = { onGo(found.page, found.ayahId) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReciteSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ReciteSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         contentWindowInsets = FolioSheetInsets,
         onDismissRequest = onDismiss,
@@ -290,6 +248,3 @@ private fun ReciteSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnS
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding(), content = content)
     }
 }
-
-private const val AROUND = 2
-private const val MOST_WORDS = 10

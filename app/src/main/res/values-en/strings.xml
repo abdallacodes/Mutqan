@@ -1697,5 +1697,43 @@
         <item quantity="one">%d word heard.</item>
         <item quantity="other">%d words heard.</item>
     </plurals>
+    <string name="recite_history_title">Recitation history</string>
+    <string name="recite_history_desc">Your mistakes in each surah, and those you have corrected</string>
+    <string name="recite_history_open">Recitation history and mistakes</string>
+    <string name="recite_tab_open">Mistakes</string>
+    <string name="recite_tab_corrected">Corrected</string>
+    <string name="recite_tab_recitations">Recitations</string>
+    <string name="recite_open_note">Recite a place again without the mistake and it moves to “Corrected” by itself. The app can mishear, so remove what was not a mistake.</string>
+    <string name="recite_open_none">No mistakes now</string>
+    <string name="recite_open_none_hint">What is marked while you recite aloud is gathered here by surah, to review later.</string>
+    <string name="recite_corrected_note">These were mistakes, and you have since recited them correctly.</string>
+    <string name="recite_corrected_none">Nothing corrected yet</string>
+    <string name="recite_corrected_none_hint">When you recite the place of an earlier mistake without it, it moves here.</string>
+    <string name="recite_recitations_none">No recitations yet</string>
+    <string name="recite_recitations_none_hint">Open the Mushaf and tap Recite: what you recited and what was marked is kept here. Your voice is not.</string>
+    <string name="recite_corrected_when">Corrected: %1$s</string>
+    <string name="recite_last_when">last: %1$s</string>
+    <string name="recite_corrected_since">corrected since</string>
+    <string name="recite_no_places">No mistakes</string>
+    <string name="recite_passage">%1$s · %2$d – %3$d</string>
+    <string name="recite_passages_and">", "</string>
+    <string name="recite_surah_fold">Fold the surah</string>
+    <string name="recite_surah_unfold">Show the surah’s mistakes</string>
+    <string name="recite_mistake_remove">Remove this mistake</string>
+    <string name="recite_mistake_removed">Mistake removed</string>
+    <string name="recite_recitation_remove">Delete this recitation and the mistakes only it marked</string>
+    <string name="recite_recitation_removed">Recitation deleted</string>
+    <plurals name="recite_places">
+        <item quantity="one">%d place</item>
+        <item quantity="other">%d places</item>
+    </plurals>
+    <plurals name="recite_times">
+        <item quantity="one">once</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <plurals name="recite_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
     <string name="settings_about_recite">Reciting aloud uses the open-source Tilawa engine with ONNX Runtime and QuickJS (all under the MIT licence), and the Quran text of the Tanzil project (tanzil.net).</string>
 </resources>

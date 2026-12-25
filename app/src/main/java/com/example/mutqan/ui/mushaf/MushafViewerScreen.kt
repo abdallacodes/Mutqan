@@ -276,7 +276,9 @@ fun MushafViewerScreen(
     /** Opens a short quiz on the pages just read (offered every so many minutes of reading). */
     onOpenReadingQuiz: (Set<Int>) -> Unit = {},
     /** A break from reading in «فوانيس»: a calm sitting on the pages just read. */
-    onOpenLanterns: (Set<Int>) -> Unit = {}
+    onOpenLanterns: (Set<Int>) -> Unit = {},
+    /** Opens the recitations from memory listened to so far, and the mistakes in them. */
+    onOpenReciteHistory: () -> Unit = {}
 ) {
     val context     = LocalContext.current
     val viewModel   = viewModel<MushafViewerViewModel>(factory = MushafViewerViewModelFactory(context))
@@ -1288,6 +1290,7 @@ fun MushafViewerScreen(
             onCancel = { ReciteEngine.cancelDownload() },
             onDelete = { showReciteSheet = false; reciter.forget(); ReciteEngine.deleteFiles(context) },
             onStart = { recitePressed() },
+            onHistory = { showReciteSheet = false; onOpenReciteHistory() },
             onDismiss = { showReciteSheet = false }
         )
     }
@@ -1301,6 +1304,7 @@ fun MushafViewerScreen(
                 val here = hereNow()
                 if (pageInView(page)) goToPlace(Place(page, ayahId)) else jumpTo(here, Place(page, ayahId))
             },
+            onHistory = { reciter.showEnd(false); onOpenReciteHistory() },
             onDismiss = { reciter.showEnd(false) }
         )
     }

@@ -109,6 +109,17 @@ class MigrationTest {
             )
             assertEquals(5, dao.getAllExerciseResultsSync().single().startPage)
 
+            // Recitations and the mistakes in them start empty, and the tables work.
+            val recite = db.reciteDao()
+            assertEquals(0, recite.allRecitations().size + recite.allMistakes().size)
+            recite.keep(
+                com.example.mutqan.data.local.entity.RecitationEntity(startedAt = 5L, millis = 1L, words = 9, passages = "1-7", places = "1:2:2:0")
+            ) { listOf(com.example.mutqan.data.local.entity.ReciteMistakeEntity(kind = 1, firstWordId = 2, lastWordId = 2, firstAt = 5L, lastAt = 5L)) }
+            assertEquals("1-7", recite.allRecitations().single().passages)
+            assertEquals(listOf(1L, 0L), recite.allMistakes().single().let { listOf(it.times.toLong(), it.correctedAt) })
+            recite.takeOut(recite.allRecitations().single().id, recite.allMistakes())
+            assertEquals(0, recite.allRecitations().size + recite.allMistakes().size)
+
             // Everything else is kept.
             assertEquals(listOf(7, 262), dao.getAllSimilarityMembersSync().map { it.verseId }.sorted())
             assertEquals("group", dao.getAllSimilarityGroupsSync().single().description)

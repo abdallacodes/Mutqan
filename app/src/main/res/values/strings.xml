@@ -1963,5 +1963,55 @@
         <item quantity="many">سُمعت %d كلمة.</item>
         <item quantity="other">سُمعت %d كلمة.</item>
     </plurals>
+    <string name="recite_history_title">سجل التسميع</string>
+    <string name="recite_history_desc">أخطاؤك في كل سورة، وما صحّحتَه منها</string>
+    <string name="recite_history_open">سجل التسميع والأخطاء</string>
+    <string name="recite_tab_open">الأخطاء</string>
+    <string name="recite_tab_corrected">صحّحتَها</string>
+    <string name="recite_tab_recitations">التسميعات</string>
+    <string name="recite_open_note">إذا سمّعتَ الموضع مرة أخرى دون خطأ انتقل وحده إلى «صحّحتَها». وقد يخطئ السماع، فاحذف ما ليس خطأ.</string>
+    <string name="recite_open_none">لا أخطاء الآن</string>
+    <string name="recite_open_none_hint">ما يُعلَّم وأنت تسمّع بصوتك يُجمع هنا بحسب السورة، لتراجعه لاحقًا.</string>
+    <string name="recite_corrected_note">كانت أخطاء، ثم سمّعتَ مواضعها بعد ذلك صحيحة.</string>
+    <string name="recite_corrected_none">لم تصحّح خطأ بعد</string>
+    <string name="recite_corrected_none_hint">حين تسمّع موضعًا أخطأتَ فيه من قبل دون خطأ، ينتقل إلى هنا.</string>
+    <string name="recite_recitations_none">لا تسميعات بعد</string>
+    <string name="recite_recitations_none_hint">افتح المصحف واضغط على «سمِّع»، فيُحفظ هنا ما قرأتَه وما عُلِّم فيه. لا يُحفظ صوتك.</string>
+    <string name="recite_corrected_when">صُحّح: %1$s</string>
+    <string name="recite_last_when">آخرها: %1$s</string>
+    <string name="recite_corrected_since">صحّحتَه بعد ذلك</string>
+    <string name="recite_no_places">دون أخطاء</string>
+    <string name="recite_passage">%1$s · %2$d – %3$d</string>
+    <string name="recite_passages_and">"، "</string>
+    <string name="recite_surah_fold">اطوِ السورة</string>
+    <string name="recite_surah_unfold">اعرض أخطاء السورة</string>
+    <string name="recite_mistake_remove">احذف هذا الخطأ</string>
+    <string name="recite_mistake_removed">حُذف الخطأ</string>
+    <string name="recite_recitation_remove">احذف هذا التسميع وما عُلِّم فيه وحده</string>
+    <string name="recite_recitation_removed">حُذف التسميع</string>
+    <plurals name="recite_places">
+        <item quantity="zero">لا مواضع</item>
+        <item quantity="one">موضع واحد</item>
+        <item quantity="two">موضعان</item>
+        <item quantity="few">%d مواضع</item>
+        <item quantity="many">%d موضعًا</item>
+        <item quantity="other">%d موضع</item>
+    </plurals>
+    <plurals name="recite_times">
+        <item quantity="zero">لم يقع</item>
+        <item quantity="one">مرة واحدة</item>
+        <item quantity="two">مرتان</item>
+        <item quantity="few">%d مرات</item>
+        <item quantity="many">%d مرة</item>
+        <item quantity="other">%d مرة</item>
+    </plurals>
+    <plurals name="recite_words">
+        <item quantity="zero">لا كلمات</item>
+        <item quantity="one">كلمة واحدة</item>
+        <item quantity="two">كلمتان</item>
+        <item quantity="few">%d كلمات</item>
+        <item quantity="many">%d كلمة</item>
+        <item quantity="other">%d كلمة</item>
+    </plurals>
     <string name="settings_about_recite">يعمل التسميع بالصوت بمحرّك Tilawa المفتوح المصدر، ومعه ONNX Runtime وQuickJS (كلها برخصة MIT)، وبنصّ القرآن الكريم من مشروع تنزيل (tanzil.net).</string>
 </resources>

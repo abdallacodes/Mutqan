@@ -570,4 +570,30 @@ class SnapshotMergeTest {
         assertEquals(SnapshotMerge.Report(1, 0), SnapshotMerge.report(lists("a" to listOf(1..1)), lists("a" to listOf(1..1, 5..5))))
         assertEquals(SnapshotMerge.Report(0, 2), SnapshotMerge.report(lists("a" to listOf(1..1)), JSONObject()))
     }
+
+    // ── Recitations ─────────────────────────────────────────────────────────
+
+    private fun mistake(word: Int, times: Int = 1, correctedAt: Long = 0) = JSONObject()
+        .put("kind", 1).put("first_word_id", word).put("last_word_id", word).put("times", times)
+        .put("first_at", 1L).put("last_at", times.toLong()).put("corrected_at", correctedAt)
+
+    private fun mistakes(vararg of: JSONObject) = JSONObject().put("recite_mistakes", JSONArray(of.toList()))
+
+    private fun words(o: JSONObject) = o.getJSONArray("recite_mistakes").let { a -> (0 until a.length()).map { a.getJSONObject(it).getInt("first_word_id") } }
+
+    @Test
+    fun `a mistake corrected on the other device is corrected here, and one removed there is gone`() {
+        val base = mistakes(mistake(5), mistake(9))
+        val merged = SnapshotMerge.merge(base, mistakes(mistake(5, correctedAt = 7)), base)
+        assertEquals(listOf(5), words(merged))
+        assertEquals(7L, merged.getJSONArray("recite_mistakes").getJSONObject(0).getLong("corrected_at"))
+    }
+
+    @Test
+    fun `recitations of both devices are kept, and a side that knows of none has deleted none`() {
+        fun recitations(vararg at: Long) = JSONObject().put("recitations", JSONArray(at.map { JSONObject().put("started_at", it).put("words", 9) }))
+        assertEquals(3, SnapshotMerge.merge(recitations(1, 2), recitations(2, 3)).getJSONArray("recitations").length())
+        assertEquals(2, SnapshotMerge.merge(recitations(1, 2), snapshot(), recitations(1, 2)).getJSONArray("recitations").length())
+        assertEquals(SnapshotMerge.Report(1, 0), SnapshotMerge.report(recitations(1), recitations(1, 2)))
+    }
 }

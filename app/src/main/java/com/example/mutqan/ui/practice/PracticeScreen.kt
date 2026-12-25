@@ -82,6 +82,7 @@ import com.example.mutqan.domain.Skill
 import com.example.mutqan.domain.SkillScore
 import com.example.mutqan.domain.StudyRepository
 import com.example.mutqan.domain.WhereQuestion
+import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.quran.MushafSpan
 import com.example.mutqan.quran.PaperLoading
 import com.example.mutqan.quran.QuranRepository
@@ -250,6 +251,7 @@ fun PracticeScreen(
     onRecite: () -> Unit,
     onSimilarityTest: () -> Unit,
     onOpenVault: () -> Unit,
+    onOpenReciteHistory: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -262,6 +264,7 @@ fun PracticeScreen(
     val daily by viewModel.daily.collectAsState()
     val gameBest by remember(context) { UserPreferencesRepository(context.applicationContext).lanternsMasteryBest }.collectAsState(initial = 0)
     val gameStars by remember(context) { UserPreferencesRepository(context.applicationContext).lanternsStars }.collectAsState(initial = emptyList())
+    val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     var choosing by remember { mutableStateOf(false) }
     var placing by remember { mutableStateOf(false) }
     var pickingJuz by remember { mutableStateOf(false) }
@@ -362,6 +365,14 @@ fun PracticeScreen(
                 glyph = PageGlyphKind.VAULT,
                 onClick = onOpenVault
             )
+            if (canRecite) {
+                IndexRow(
+                    title = stringResource(R.string.recite_history_title),
+                    description = stringResource(R.string.recite_history_desc),
+                    glyph = PageGlyphKind.WEAK,
+                    onClick = onOpenReciteHistory
+                )
+            }
             Spacer(Modifier.height(24.dp))
         }
     }

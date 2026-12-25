@@ -61,6 +61,7 @@ import com.example.mutqan.ui.home.PlanScreen
 import com.example.mutqan.ui.mushaf.MushafViewerScreen
 import com.example.mutqan.ui.onboarding.OnboardingScreen
 import com.example.mutqan.ui.revision.RevisionHistoryScreen
+import com.example.mutqan.ui.recite.ReciteHistoryScreen
 import com.example.mutqan.ui.saved.SavedPassagesScreen
 import com.example.mutqan.ui.revision.RevisionLogScreen
 import com.example.mutqan.ui.search.VerseSearchScreen
@@ -194,6 +195,8 @@ object Routes {
     const val AUDIO_STORAGE     = "audio_storage"
     const val FEEDBACK          = "feedback"
     const val SAVED             = "saved"
+    /** Recitations from memory the app listened to, and the mistakes in them. */
+    const val RECITE_HISTORY    = "recite_history"
     /** The saved list opened on its weak passages, from Today's "all weak passages". */
     const val SAVED_WEAK        = "saved_weak"
 
@@ -750,7 +753,15 @@ fun AppNavHost(
                     onOpenJuz = { juz -> navController.navigate(Routes.juzDetail(juz)) },
                     onOpenRoot = { root -> navController.navigate(Routes.root(root)) },
                     onOpenReadingQuiz = { pages -> navController.navigate(Routes.readingQuiz(pages)) },
-                    onOpenLanterns = { pages -> navController.navigate(Routes.lanternsBreak(pages)) }
+                    onOpenLanterns = { pages -> navController.navigate(Routes.lanternsBreak(pages)) },
+                    onOpenReciteHistory = { navController.navigate(Routes.RECITE_HISTORY) }
+                )
+            }
+
+            composable(Routes.RECITE_HISTORY) {
+                ReciteHistoryScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenMushaf = { page, ayah -> navController.openMushaf(page, ayah) }
                 )
             }
         }
@@ -834,6 +845,7 @@ private fun TabPage(route: String, navController: NavHostController, homeViewMod
             onRecite         = { navController.navigate(Routes.RECITE) },
             onSimilarityTest = { navController.navigate(Routes.similarityTest(null, null)) },
             onOpenVault      = { navController.navigate(Routes.VAULT_LIST) },
+            onOpenReciteHistory = { navController.navigate(Routes.RECITE_HISTORY) },
             onSettingsClick  = onSettingsClick
         )
         Routes.INSIGHTS -> InsightsScreen(
