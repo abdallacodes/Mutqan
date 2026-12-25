@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -342,8 +343,8 @@ internal fun MushafToolCapsule(
 }
 
 /**
- * While the text is covered, a glass pill over the bottom of the page: the mode's mark, what to do (or, once verses are
- * shown, how many), a button to cover them all again (only when there is something to cover), the way out, and one
+ * While the text is covered, a glass pill over the bottom of the page: the microphone to recite aloud (or the mode's mark on
+ * a phone that cannot), what to do (or, once verses are shown, how many) with how reciting is set, a button to cover them all again (only when there is something to cover), the way out, and one
  * that tucks it away. [compact] is for a screen held sideways: one line, no hint, only as wide as it needs.
  */
 @Composable
@@ -363,12 +364,18 @@ internal fun MushafCoverBar(
     /** Places to look at again after a recitation, and the way to them. */
     toReview: Int = 0,
     onReview: () -> Unit = {},
-    recited: Boolean = false
+    recited: Boolean = false,
+    /** How reciting aloud is set, in a few words under the hint, and the way to change it. */
+    setting: String? = null,
+    onSetting: () -> Unit = {}
 ) {
     val accent = accentOn(colors)
     val height = if (compact) COMPACT_HEIGHT else 40.dp
     val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 26.dp)
     val listening = recite != RecitePhase.OFF
+    val reviewing = toReview > 0 && !listening
+    val settable = setting != null && !listening && !reviewing
+    val settingLabel = stringResource(R.string.recite_settings)
     MushafGlass(backdrop, colors, shape, if (compact) modifier.widthIn(max = 520.dp) else modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -405,7 +412,14 @@ internal fun MushafCoverBar(
             Column(
                 modifier = Modifier
                     .then(if (compact) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
-                    .then(if (toReview > 0 && !listening) Modifier.clickable(role = Role.Button, onClick = onReview) else Modifier),
+                    .then(
+                        when {
+                            reviewing -> Modifier.clickable(role = Role.Button, onClick = onReview)
+                            settable -> Modifier.heightIn(min = height).clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button, onClickLabel = settingLabel, onClick = onSetting)
+                            else -> Modifier
+                        }
+                    ),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
@@ -430,6 +444,18 @@ internal fun MushafCoverBar(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (settable) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Filled.Tune, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = setting.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             if ((shownCount > 0 || recited) && !listening) {

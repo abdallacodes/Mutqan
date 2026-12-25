@@ -1235,6 +1235,7 @@
     <string name="mushaf_tool_revised">Revised</string>
     <string name="mushaf_tool_cover">Cover</string>
     <string name="mushaf_tool_uncover">Show</string>
+    <string name="mushaf_tool_recite">Recite</string>
     <string name="mushaf_tool_two_page">Two pages</string>
     <string name="mushaf_tool_one_page">One page</string>
     <string name="audio_sheet_title">Recitation</string>
@@ -1656,6 +1657,10 @@
     <string name="recite_mode_show_hint">Each word is uncovered as you say it</string>
     <string name="recite_mode_cover">The page stays covered</string>
     <string name="recite_mode_cover_hint">Like reciting without a Mushaf: you see where you are and what to review, but no words</string>
+    <string name="recite_settings">Settings for reciting aloud</string>
+    <string name="recite_set_show">Words appear</string>
+    <string name="recite_set_cover">Stays covered</string>
+    <string name="recite_set_buzz">buzz</string>
     <string name="recite_buzz">Buzz at a place to review</string>
     <string name="recite_buzz_hint">The phone buzzes as soon as it is noticed, so you can repeat the place while reciting</string>
     <string name="recite_download">Download (%1$d MB)</string>
@@ -1670,7 +1675,6 @@
     <string name="recite_stopped_quiet">Listening stopped: no recitation was heard for a while.</string>
     <string name="recite_preparing">Getting ready…</string>
     <string name="recite_listening">Listening…</string>
-    <string name="recite_hint_cover">Tap the microphone and recite, or tap a verse to reveal it</string>
     <string name="recite_hint_listening">Start at any verse on the page</string>
     <string name="recite_hint_stop">Tap the square when you finish</string>
     <string name="recite_hold_to_reveal">To see a verse, press and hold it</string>

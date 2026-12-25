@@ -110,6 +110,7 @@ import com.example.mutqan.ui.audio.RecitationBar
 import com.example.mutqan.ui.audio.RecitationSheet
 import com.example.mutqan.ui.audio.rememberAskForNotifications
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1118,7 +1119,6 @@ fun MushafViewerScreen(
                             }
                             recite.take?.review?.isNotEmpty() == true -> R.string.recite_hint_review
                             revealSteps -> R.string.mushaf_cover_hint_steps
-                            canRecite -> R.string.recite_hint_cover
                             else -> R.string.mushaf_cover_hint
                         }
                     ),
@@ -1133,7 +1133,10 @@ fun MushafViewerScreen(
                     recite     = recite.phase,
                     toReview   = recite.take?.review?.size ?: 0,
                     onReview   = { reciter.showEnd(true) },
-                    recited    = recite.take != null
+                    recited    = recite.take != null,
+                    setting    = if (!canRecite) null else stringResource(if (reciteCovered) R.string.recite_set_cover else R.string.recite_set_show) +
+                        if (reciteBuzz) " · " + stringResource(R.string.recite_set_buzz) else "",
+                    onSetting  = { showReciteSheet = true }
                 )
             }
             AnimatedVisibility(
@@ -1156,6 +1159,16 @@ fun MushafViewerScreen(
                         active = coverOn,
                         onClick = { coverOn = !coverOn; coverAgain(); showHeader = false; coverBarsHidden = false }
                     ))
+                    // Straight to reciting aloud, which covers the page itself; once it is covered the bar above has the microphone.
+                    if (canRecite && !coverOn) {
+                        add(MushafTool(
+                            icon = Icons.Filled.Mic,
+                            label = stringResource(R.string.mushaf_tool_recite),
+                            description = stringResource(R.string.recite_cd_start),
+                            active = false,
+                            onClick = ::recitePressed
+                        ))
+                    }
                     // The two-page view is switched here: it is changed as often as the cover is.
                     add(MushafTool(
                         icon = Icons.Filled.MenuBook,

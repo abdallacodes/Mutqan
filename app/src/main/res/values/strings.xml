@@ -1387,6 +1387,7 @@
     <string name="mushaf_tool_revised">راجعت</string>
     <string name="mushaf_tool_cover">غطِّ</string>
     <string name="mushaf_tool_uncover">اكشف</string>
+    <string name="mushaf_tool_recite">سمِّع</string>
     <string name="mushaf_tool_two_page">صفحتان</string>
     <string name="mushaf_tool_one_page">صفحة</string>
     <string name="audio_sheet_title">التلاوة</string>
@@ -1914,6 +1915,10 @@
     <string name="recite_mode_show_hint">تنكشف كل كلمة حين تقرؤها</string>
     <string name="recite_mode_cover">تبقى الصفحة مغطاة</string>
     <string name="recite_mode_cover_hint">كالتسميع دون مصحف: ترى أين وصلت وما يحتاج إلى مراجعة، ولا تنكشف كلمة</string>
+    <string name="recite_settings">إعدادات التسميع بالصوت</string>
+    <string name="recite_set_show">تظهر الكلمات</string>
+    <string name="recite_set_cover">تبقى مغطاة</string>
+    <string name="recite_set_buzz">اهتزاز</string>
     <string name="recite_buzz">الاهتزاز عند موضع المراجعة</string>
     <string name="recite_buzz_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>
@@ -1928,7 +1933,6 @@
     <string name="recite_stopped_quiet">توقّف الاستماع لأنه لم تُسمع تلاوة منذ مدة.</string>
     <string name="recite_preparing">جارٍ التحضير…</string>
     <string name="recite_listening">جارٍ الاستماع…</string>
-    <string name="recite_hint_cover">اضغط على الميكروفون وسمِّع، أو على آية لإظهارها</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
     <string name="recite_hint_stop">اضغط على المربع حين تنتهي</string>
     <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
