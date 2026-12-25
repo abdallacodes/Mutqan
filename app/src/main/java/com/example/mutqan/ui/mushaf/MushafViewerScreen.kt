@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1068,6 +1068,8 @@ fun MushafViewerScreen(
         // While the text is covered a glass pill stays at the bottom (MushafCoverBar): what to do, and the way out. It can
         // be tucked away with everything else; it comes back with the capsules.
         val coverBarShown = coverOn && (!coverBarsHidden || showHeader)
+        // While the page listens there is one bar, its own.
+        val toolsShown = showHeader && !recite.listening
 
         // The bottom: the tools while the bar is up, and the player card while a recitation is under way.
         Column(
@@ -1138,18 +1140,10 @@ fun MushafViewerScreen(
                     ))
                     if (anyShown) add(MushafTool(
                         icon = Icons.Filled.Replay,
-                        // Not named as the opposite of the next one: this begins again, that one ends the covering.
                         label = stringResource(R.string.mushaf_cover_anew),
                         description = stringResource(R.string.mushaf_cover_again),
                         active = false,
                         onClick = { coverAgain() }
-                    ))
-                    add(MushafTool(
-                        icon = Icons.Filled.Visibility,
-                        label = stringResource(R.string.mushaf_tool_uncover),
-                        description = stringResource(R.string.mushaf_cd_uncover),
-                        active = false,
-                        onClick = { coverOn = false; coverAgain() }
                     ))
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1171,9 +1165,16 @@ fun MushafViewerScreen(
                         backdrop = backdrop,
                         colors   = colors,
                         tools    = tools,
+                        close    = MushafTool(
+                            icon = Icons.Filled.Close,
+                            label = stringResource(R.string.mushaf_cover_close),
+                            description = stringResource(R.string.mushaf_cover_close_cd),
+                            active = false,
+                            onClick = { coverOn = false; coverAgain() }
+                        ),
                         onTuck   = { coverBarsHidden = true; showHeader = false },
                         modifier = if (compactBars) Modifier.padding(bottom = 4.dp)
-                                   else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (showHeader) 8.dp else 0.dp),
+                                   else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (toolsShown) 8.dp else 0.dp),
                         compact  = compactBars,
                         onRecite = if (canRecite) ::recitePressed else null,
                         recite   = recite.phase,
@@ -1194,7 +1195,7 @@ fun MushafViewerScreen(
                 }
             }
             AnimatedVisibility(
-                visible  = showHeader,
+                visible  = toolsShown,
                 enter    = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
                 exit     = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
             ) {
@@ -1206,7 +1207,7 @@ fun MushafViewerScreen(
                         active = false,
                         onClick = { showRevised = true }
                     ))
-                    // Once the page is covered the bar above has the way to uncover it, and the microphone.
+                    // Once the page is covered the bar above has the way out of it, and the microphone.
                     if (!coverOn) add(MushafTool(
                         icon = Icons.Filled.VisibilityOff,
                         label = stringResource(R.string.mushaf_tool_cover),

@@ -1137,10 +1137,11 @@
     <string name="mushaf_revised_title">Revised page\u00A0%1$d</string>
     <string name="mushaf_revised_saved">Revision logged</string>
     <string name="mushaf_cd_cover">Cover the text to recite</string>
-    <string name="mushaf_cd_uncover">Show the text</string>
     <string name="mushaf_cover_hint">Tap a verse to reveal it</string>
     <string name="mushaf_cover_again">Cover the whole page again</string>
     <string name="mushaf_cover_anew">Restart</string>
+    <string name="mushaf_cover_close">Close</string>
+    <string name="mushaf_cover_close_cd">Close reciting and show the page</string>
     <string name="mushaf_cd_hide_bars">Hide the bars</string>
     <string name="mushaf_cd_show_bars">Show the bars</string>
     <string name="mushaf_menu_book_view">Book view</string>
@@ -1230,7 +1231,6 @@
     <string name="audio_verse_of">Verse %1$d of %2$d</string>
     <string name="mushaf_tool_revised">Revised</string>
     <string name="mushaf_tool_cover">Cover</string>
-    <string name="mushaf_tool_uncover">Show</string>
     <string name="mushaf_tool_recite">Recite</string>
     <string name="mushaf_tool_two_page">Two pages</string>
     <string name="mushaf_tool_one_page">One page</string>

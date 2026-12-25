@@ -346,14 +346,16 @@ private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean,
 /**
  * While the text is covered, a glass pill over the bottom of the page. One filled button leads it: to recite aloud, and
  * while the page listens, to end that ([onRecite] is null on a phone that cannot). Beside it are the [tools], or while it
- * listens one line, [status], with a dot of the marks' colour when it speaks of a [marked] place. The last button tucks the
- * bar away. [compact] is for a screen held sideways: lower, and only as wide as it needs.
+ * listens one line, [status], with a dot of the marks' colour when it speaks of a [marked] place. [close] ends the covering
+ * and is always in the same place; the last button only tucks the bar away. [compact] is for a screen held sideways: lower,
+ * and only as wide as it needs.
  */
 @Composable
 internal fun MushafCoverBar(
     backdrop: GlassBackdrop,
     colors: MushafColors,
     tools: List<MushafTool>,
+    close: MushafTool,
     onTuck: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -401,7 +403,7 @@ internal fun MushafCoverBar(
             }
             if (listening) {
                 Row(
-                    modifier = Modifier.weight(1f, fill = !compact).padding(horizontal = 14.dp),
+                    modifier = Modifier.weight(if (compact) 1f else 3f, fill = !compact).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -417,6 +419,7 @@ internal fun MushafCoverBar(
             } else {
                 tools.forEach { ToolButton(it, colors, compact, if (compact) Modifier else Modifier.weight(1f)) }
             }
+            ToolButton(close, colors, compact, if (compact) Modifier else Modifier.weight(1f))
             IconButton(onClick = onTuck, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 44.dp)) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,

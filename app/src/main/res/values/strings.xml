@@ -1281,10 +1281,11 @@
     <string name="mushaf_revised_title">مراجعة الصفحة\u00A0%1$d</string>
     <string name="mushaf_revised_saved">سُجّلت المراجعة</string>
     <string name="mushaf_cd_cover">إخفاء النص للتسميع</string>
-    <string name="mushaf_cd_uncover">إظهار النص</string>
     <string name="mushaf_cover_hint">اضغط على آية لإظهارها</string>
     <string name="mushaf_cover_again">غطِّ الصفحة كلها من جديد</string>
     <string name="mushaf_cover_anew">من جديد</string>
+    <string name="mushaf_cover_close">إغلاق</string>
+    <string name="mushaf_cover_close_cd">أغلق التسميع وأظهر الصفحة</string>
     <string name="mushaf_cd_hide_bars">إخفاء الأشرطة</string>
     <string name="mushaf_cd_show_bars">إظهار الأشرطة</string>
     <string name="mushaf_menu_book_view">عرض ككتاب</string>
@@ -1378,7 +1379,6 @@
     <string name="audio_verse_of">الآية %1$d من %2$d</string>
     <string name="mushaf_tool_revised">راجعت</string>
     <string name="mushaf_tool_cover">غطِّ</string>
-    <string name="mushaf_tool_uncover">اكشف</string>
     <string name="mushaf_tool_recite">سمِّع</string>
     <string name="mushaf_tool_two_page">صفحتان</string>
     <string name="mushaf_tool_one_page">صفحة</string>
