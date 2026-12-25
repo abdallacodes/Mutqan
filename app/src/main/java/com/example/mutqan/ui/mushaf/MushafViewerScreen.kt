@@ -252,6 +252,8 @@ fun MushafViewerScreen(
     onOpenAudioStorage: () -> Unit = {},
     /** Opens the map of a juz (its quarters and the user's subjects). */
     onOpenJuz: (Int) -> Unit = {},
+    /** Opens a root of the words, when the search finds one by its letters. */
+    onOpenRoot: (Int) -> Unit = {},
     /** Opens a short quiz on the pages just read (offered every so many minutes of reading). */
     onOpenReadingQuiz: (Set<Int>) -> Unit = {},
     /** A break from reading in «فوانيس»: a calm sitting on the pages just read. */
@@ -337,6 +339,8 @@ fun MushafViewerScreen(
     var trailOpen by rememberSaveable { mutableStateOf(true) }
     var showTrailList by remember { mutableStateOf(false) }
     var showAlikes by remember { mutableStateOf(false) }
+    // The search lies over the page and stays as it was left, for going on to the next verse it found.
+    var searching by rememberSaveable { mutableStateOf(false) }
 
     // Cover mode: the text is hidden for reciting from memory, and a tap reveals one verse.
     var coverOn by rememberSaveable { mutableStateOf(start.cover) }
@@ -350,7 +354,7 @@ fun MushafViewerScreen(
             val left = 2 * ((currentPage - 1) / 2) + 1
             setOf(left, (left + 1).coerceAtMost(TOTAL_PAGES))
         } else setOf(currentPage),
-        paused = coverOn,
+        paused = coverOn || searching,
         keepGoing = { playback.playing }
     )
     // Kept as they change, for the next opening.
@@ -586,11 +590,12 @@ fun MushafViewerScreen(
         onDispose { view.keepScreenOn = false }
     }
     val window = context.findActivity()?.window
-    DisposableEffect(window, showHeader, colors.dark, bookOn, lampOn) {
+    val appBarsLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    DisposableEffect(window, showHeader, searching, appBarsLight, colors.dark, bookOn, lampOn) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        // In the book view the bar lies over the dark desk, not over the page.
-        controller?.isAppearanceLightStatusBars = !colors.dark && !bookOn && !lampOn
-        if (showHeader) {
+        // In the book view the bar lies over the dark desk, not over the page; the search has the app's own colours.
+        controller?.isAppearanceLightStatusBars = if (searching) appBarsLight else !colors.dark && !bookOn && !lampOn
+        if (showHeader || searching) {
             controller?.show(WindowInsetsCompat.Type.systemBars())
         } else {
             controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -598,7 +603,6 @@ fun MushafViewerScreen(
         }
         onDispose { }
     }
-    val appBarsLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     DisposableEffect(window) {
         onDispose {
             window?.let {
@@ -897,6 +901,7 @@ fun MushafViewerScreen(
                         title     = surahName.ifEmpty { pageBarLabel },
                         onBack    = onBack,
                         onTitle   = { showJump = true },
+                        onSearch  = { searching = true },
                         onMenu    = { menuOpen = true },
                         placeLine = placeLine,
                         modifier  = Modifier.weight(1f, fill = false),
@@ -918,6 +923,7 @@ fun MushafViewerScreen(
                         title     = surahName.ifEmpty { pageBarLabel },
                         onBack    = onBack,
                         onTitle   = { showJump = true },
+                        onSearch  = { searching = true },
                         onMenu    = { menuOpen = true },
                         placeLine = placeLine
                     )
@@ -1061,6 +1067,20 @@ fun MushafViewerScreen(
                 )
             }
         }
+
+        MushafSearchLayer(
+            visible = searching,
+            lowScreen = compactBars,
+            onOpen = { page, ayahId ->
+                searching = false
+                val here = hereNow()
+                val found = Place(page, ayahId ?: 0)
+                // Found on the page being read, it is only lit up: nothing was left that could be gone back to.
+                if (here.ayahId == 0 && pageInView(page)) goToPlace(found) else jumpTo(here, found)
+            },
+            onOpenRoot = onOpenRoot,
+            onClose = { searching = false }
+        )
     }
 
     if (menuOpen) {
