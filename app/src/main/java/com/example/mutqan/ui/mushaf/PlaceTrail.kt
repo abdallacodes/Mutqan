@@ -6,10 +6,10 @@ import androidx.compose.runtime.saveable.Saver
 data class Place(val page: Int, val ayahId: Int = 0)
 
 /**
- * Where the reader has gone by jumping in this Mushaf view (to a look-alike verse, to a page or surah), in order, and
- * where they are now among those places ([at]): like a browser's history. Going back keeps the places after, to go
- * forward to; a new jump from an earlier place drops them. The place being left is always kept as the reader left it
- * (the page they had turned to since), so going back finds them there.
+ * Where the reader has gone by jumping in this Mushaf view (to a look-alike verse, to a verse the search found, to a page
+ * or surah), in order, and where they are now among those places ([at]): like a browser's history. Going back keeps the
+ * places after, to go forward to; a new jump from an earlier place drops them. The place being left is always kept as the
+ * reader left it (the page they had turned to since), so going back finds them there.
  */
 data class PlaceTrail(val places: List<Place> = emptyList(), val at: Int = -1) {
 

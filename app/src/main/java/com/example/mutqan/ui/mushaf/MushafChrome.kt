@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -97,7 +98,8 @@ internal fun MushafGlass(
 }
 
 /**
- * The capsule at the top: back, the name of the surah with the place under it (a tap opens the jump sheet), and the menu.
+ * The capsule at the top: back, the name of the surah with the place under it (a tap opens the jump sheet), the search
+ * and the menu.
  * [placeLine] draws the line under the name, so the page's memory dots and text stay with the screen that knows them.
  * [compact] is for a screen held sideways, short for the page: the place goes beside the name, on one line, and the
  * capsule is only as wide as that line.
@@ -109,6 +111,7 @@ internal fun MushafTopCapsule(
     title: String,
     onBack: () -> Unit,
     onTitle: () -> Unit,
+    onSearch: () -> Unit,
     onMenu: () -> Unit,
     placeLine: @Composable () -> Unit,
     modifier: Modifier = Modifier,
@@ -150,6 +153,13 @@ internal fun MushafTopCapsule(
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.weight(1f, fill = false)) { placeLine() }
                 }
+                IconButton(onClick = onSearch, modifier = Modifier.size(COMPACT_HEIGHT)) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.nav_search),
+                        tint = colors.ink
+                    )
+                }
                 IconButton(onClick = onMenu, modifier = Modifier.size(COMPACT_HEIGHT)) {
                     Icon(
                         imageVector = Icons.Filled.MoreVert,
@@ -180,7 +190,8 @@ internal fun MushafTopCapsule(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .clickable(role = Role.Button, onClick = onTitle)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    // No room at the end: the search button has its own, and on a narrow phone the place needs it all.
+                    .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -201,6 +212,13 @@ internal fun MushafTopCapsule(
                     )
                 }
                 placeLine()
+            }
+            IconButton(onClick = onSearch, modifier = Modifier.size(CAPSULE_BUTTON)) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = stringResource(R.string.nav_search),
+                    tint = colors.ink
+                )
             }
             IconButton(onClick = onMenu, modifier = Modifier.size(CAPSULE_BUTTON)) {
                 Icon(

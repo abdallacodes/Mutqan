@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -128,18 +130,26 @@ import kotlinx.coroutines.withContext
  * The verse search. One box takes words of a verse, a surah's name, a page or juz number, or a reference (2:255,
  * البقرة 255); a row of choices keeps it to the whole Quran, the hifz, some juz or one surah. What the box names is
  * offered first as places to go; then every verse with the words, by surah, the words that matched marked, each with
- * its page, which opens the Mushaf on that verse.
+ * its page, which opens the Mushaf on that verse. It is a screen of its own, or lies over the Mushaf being read
+ * ([overMushaf], see MushafSearchLayer).
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun VerseSearchScreen(
     onOpenMushaf: (page: Int, ayahId: Int?) -> Unit,
     onOpenRoot: (Int) -> Unit,
-    onSettingsClick: () -> Unit,
+    onSettingsClick: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     initialQuery: String = "",
     /** A list to pick verses for (0: a plain search): verses are ticked and added to it, then the screen goes back. */
     pickForList: Int = 0,
+    /**
+     * Opened over the Mushaf being read: the box takes the header's place, and a tap on a verse goes straight to it, as
+     * it is read there on its page rather than in a sheet.
+     */
+    overMushaf: Boolean = false,
+    /** Over the Mushaf on a phone held sideways: the choices go beside the box, so what is found shows over the keyboard. */
+    lowScreen: Boolean = false,
     viewModel: VerseSearchViewModel = viewModel(factory = VerseSearchViewModelFactory(LocalContext.current))
 ) {
     val ui by viewModel.uiState.collectAsState()
@@ -170,28 +180,73 @@ fun VerseSearchScreen(
 
     LaunchedEffect(initialQuery) { viewModel.start(initialQuery) }
     LaunchedEffect(pickForList) { viewModel.pickFor(pickForList) }
-    // Opened to search: the box takes the typing at once (not again on coming back from the Mushaf).
+    // Opened to search: the box takes the typing at once (not again on coming back from the Mushaf). Over the Mushaf the
+    // last search is still there when it is opened again, so only an empty box does.
     LaunchedEffect(Unit) {
-        if (!focusedOnce) {
-            focusedOnce = true
-            if (initialQuery.isBlank()) {
-                focus.requestFocus()
-                keyboard?.show()
-            }
+        val toType = if (overMushaf) viewModel.uiState.value.query.isBlank() else !focusedOnce && initialQuery.isBlank()
+        focusedOnce = true
+        if (toType) {
+            focus.requestFocus()
+            keyboard?.show()
         }
     }
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) keyboard?.hide() }
-    LaunchedEffect(results.query, ui.scope) { list.scrollToItem(0) }
+    // Another search is read from its top; the same one, come back to from the Mushaf, stays where it was left.
+    var listed by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(results.query, ui.scope) {
+        val now = "${results.query}|${ui.scope}"
+        if (listed != null && listed != now) list.scrollToItem(0)
+        listed = now
+    }
 
     fun open(page: Int, ayahId: Int?) {
         viewModel.rememberQuery()
         keyboard?.hide()
         onOpenMushaf(page, ayahId)
     }
+    /** A tap on a found verse: a look at it in a sheet, or over the Mushaf, to its page. */
+    fun tap(hit: SearchHit) {
+        if (overMushaf) {
+            open(hit.page, hit.ayahId)
+            return
+        }
+        viewModel.rememberQuery()
+        keyboard?.hide()
+        peek = QuickPeekTarget(hit.ayahId, hit.surah, hit.ayah, hit.page)
+    }
+
+    val chips: @Composable (Modifier, Dp) -> Unit = { chipsModifier, inset ->
+        ScopeChips(
+            scope = ui.scope,
+            hasHifz = ui.hasHifz,
+            onAll = { viewModel.setScope(SearchScope.All) },
+            onHifz = { viewModel.setScope(SearchScope.Hifz) },
+            onJuz = { keyboard?.hide(); choosingJuz = true },
+            onSurah = { keyboard?.hide(); choosingSurah = true },
+            modifier = chipsModifier,
+            inset = inset
+        )
+    }
 
     Scaffold(
         topBar = {
-            PaperHeader(
+            if (overMushaf) Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = PaperSpace.Gutter, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { keyboard?.hide(); onBack?.invoke() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                }
+                SearchBox(
+                    value = viewModel.typed,
+                    onValueChange = viewModel::setQuery,
+                    hint = stringResource(R.string.search_field_hint),
+                    focus = focus,
+                    onSearch = viewModel::rememberQuery,
+                    modifier = Modifier.weight(1f)
+                )
+                if (lowScreen) chips(Modifier.padding(start = 12.dp).widthIn(max = CHIPS_BESIDE_BOX), 0.dp)
+            } else PaperHeader(
                 title = if (pickMode) stringResource(R.string.search_pick_title, picking?.name.orEmpty()) else stringResource(R.string.nav_search),
                 compact = pickMode,
                 onBack = onBack,
@@ -221,8 +276,8 @@ fun VerseSearchScreen(
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-            SearchBox(
-                value = ui.query,
+            if (!overMushaf) SearchBox(
+                value = viewModel.typed,
                 onValueChange = viewModel::setQuery,
                 hint = stringResource(R.string.search_field_hint),
                 focus = focus,
@@ -238,14 +293,7 @@ fun VerseSearchScreen(
                 )
             }
 
-            ScopeChips(
-                scope = ui.scope,
-                hasHifz = ui.hasHifz,
-                onAll = { viewModel.setScope(SearchScope.All) },
-                onHifz = { viewModel.setScope(SearchScope.Hifz) },
-                onJuz = { keyboard?.hide(); choosingJuz = true },
-                onSurah = { keyboard?.hide(); choosingSurah = true }
-            )
+            if (!(overMushaf && lowScreen)) chips(Modifier.fillMaxWidth(), PaperSpace.Gutter)
 
             LazyColumn(
                 state = list,
@@ -380,11 +428,7 @@ fun VerseSearchScreen(
                                 held = held,
                                 tier = tiers[row.hit.page],
                                 onChoose = { viewModel.toggleChosen(row.hit.ayahId) },
-                                onPeek = {
-                                    viewModel.rememberQuery()
-                                    keyboard?.hide()
-                                    peek = QuickPeekTarget(row.hit.ayahId, row.hit.surah, row.hit.ayah, row.hit.page)
-                                },
+                                onPeek = { tap(row.hit) },
                                 onOpenPage = { open(row.hit.page, row.hit.ayahId) }
                             )
                         }
@@ -395,11 +439,7 @@ fun VerseSearchScreen(
                                 hit = hit,
                                 tier = tiers[hit.page],
                                 pick = if (pickMode) Pick(hit.ayahId in ui.chosen, inList(hit.ayahId)) { viewModel.toggleChosen(hit.ayahId) } else null,
-                                onPeek = {
-                                    viewModel.rememberQuery()
-                                    keyboard?.hide()
-                                    peek = QuickPeekTarget(hit.ayahId, hit.surah, hit.ayah, hit.page)
-                                },
+                                onPeek = { tap(hit) },
                                 onOpenPage = { open(hit.page, hit.ayahId) }
                             )
                         }
@@ -482,17 +522,14 @@ internal fun SearchBox(
     onValueChange: (String) -> Unit,
     hint: String,
     focus: FocusRequester,
-    onSearch: () -> Unit = {}
+    onSearch: () -> Unit = {},
+    modifier: Modifier = Modifier.padding(horizontal = PaperSpace.Gutter).padding(top = 4.dp, bottom = 8.dp)
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = PaperSpace.Gutter)
-            .padding(top = 4.dp, bottom = 8.dp)
-            .focusRequester(focus),
+        modifier = modifier.fillMaxWidth().focusRequester(focus),
         placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         trailingIcon = {
@@ -706,6 +743,9 @@ private fun GroupNameDialog(initialName: String, onDismiss: () -> Unit, onConfir
 
 // ── The choice of where to look ─────────────────────────────────────────────────
 
+/** The widest the choices get beside the box (see lowScreen); past it they scroll, and the box keeps its room. */
+private val CHIPS_BESIDE_BOX = 340.dp
+
 @Composable
 internal fun ScopeChips(
     scope: SearchScope,
@@ -713,7 +753,10 @@ internal fun ScopeChips(
     onAll: () -> Unit,
     onHifz: () -> Unit,
     onJuz: () -> Unit,
-    onSurah: () -> Unit
+    onSurah: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    /** The room left at both ends of the row, scrolled with it. */
+    inset: Dp = PaperSpace.Gutter
 ) {
     val juzLabel = when (scope) {
         is SearchScope.Juz -> {
@@ -725,10 +768,9 @@ internal fun ScopeChips(
     }
     val surahLabel = (scope as? SearchScope.Surah)?.let { SurahData.nameOf(it.surah) } ?: stringResource(R.string.search_scope_surah)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = PaperSpace.Gutter),
+            .padding(horizontal = inset),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         SearchChip(stringResource(R.string.search_scope_all), selected = scope == SearchScope.All, onClick = onAll)

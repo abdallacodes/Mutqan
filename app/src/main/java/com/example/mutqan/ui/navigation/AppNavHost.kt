@@ -748,6 +748,7 @@ fun AppNavHost(
                     onOpenTafsir = { ayah -> navController.navigate(Routes.tafsir(ayah)) },
                     onOpenAudioStorage = { navController.navigate(Routes.AUDIO_STORAGE) },
                     onOpenJuz = { juz -> navController.navigate(Routes.juzDetail(juz)) },
+                    onOpenRoot = { root -> navController.navigate(Routes.root(root)) },
                     onOpenReadingQuiz = { pages -> navController.navigate(Routes.readingQuiz(pages)) },
                     onOpenLanterns = { pages -> navController.navigate(Routes.lanternsBreak(pages)) }
                 )
