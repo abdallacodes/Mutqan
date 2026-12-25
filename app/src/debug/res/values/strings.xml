@@ -2,4 +2,5 @@
 <resources>
     <!-- Debug builds say so on the home screen, so a test build beside the real app is not mistaken for it. -->
     <string name="app_name">متقن (تجربة)</string>
+    <string name="recite_trial">تجربة التسميع</string>
 </resources>

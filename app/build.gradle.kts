@@ -52,10 +52,13 @@ android {
     buildTypes {
         // A test build that sits beside the real app on a phone, with its own data (and, see the bottom of this file,
         // without Firebase, so it cannot reach anyone's cloud copy): ./gradlew :app:installDirectDebug -PsideBySide
+        // -PsideBySide=recite makes one more copy (com.mutqan.quran.test.recite), so two pieces of work can be tried at once.
         debug {
-            if (providers.gradleProperty("sideBySide").isPresent) {
-                applicationIdSuffix = ".test"
+            providers.gradleProperty("sideBySide").orNull?.let { copy ->
+                applicationIdSuffix = if (copy.isBlank()) ".test" else ".test.$copy"
                 versionNameSuffix = "-test"
+                // The recitation listener's native code is large: only 64-bit phones and the emulator.
+                ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
             }
         }
         release {
@@ -132,6 +135,8 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    // The recitation listener, on trial: debug builds only (src/debug/.../domain/recite), so no release carries it.
+    debugImplementation(libs.tilawa.android)
 }
 
 // Accounts and cloud sync need a Firebase project. Its google-services.json is not in the repository
