@@ -30,9 +30,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mutqan.R
+import com.example.mutqan.quran.MushafSpan
 import com.example.mutqan.quran.QuranRepository
 import com.example.mutqan.ui.components.Hairline
+import com.example.mutqan.ui.components.MushafText
 import com.example.mutqan.ui.components.PaperLink
 import com.example.mutqan.ui.components.PaperSmallButton
 import com.example.mutqan.ui.components.PaperSpace
@@ -136,10 +139,14 @@ private fun EndHead(end: ReciteEnd) {
 @Composable
 private fun EndRow(place: EndPlace, playing: Boolean, actions: EndActions) {
     val context = LocalContext.current
-    val words by produceState<PlaceWords?>(null, place.item) {
-        value = withContext(Dispatchers.IO) { PlaceWords.of(place.item, QuranRepository.getInstance(context)) }
+    val words by produceState<Pair<PlaceWords, MushafSpan?>?>(null, place.item) {
+        value = withContext(Dispatchers.IO) {
+            val quran = QuranRepository.getInstance(context)
+            val heard = if (place.heard == 0) emptyList() else quran.wordsByIds(listOf(place.heard))
+            PlaceWords.of(place.item, quran)?.let { it to if (heard.isEmpty()) null else MushafSpan.of(heard) }
+        }
     }
-    val found = words ?: return
+    val (found, heard) = words ?: return
     val label = place.item.kind.label() + if (place.noted.putRight) " · " + stringResource(R.string.recite_put_right) else ""
     Column(Modifier.fillMaxWidth()) {
         Column(
@@ -151,6 +158,14 @@ private fun EndRow(place: EndPlace, playing: Boolean, actions: EndActions) {
         ) {
             PlaceLine(found, label)
             PlaceText(found)
+            if (heard != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.recite_heard_like),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                MushafText(span = heard, modifier = Modifier, size = 22.sp, maxLines = 1)
+            }
         }
         when {
             place.verdict == Verdict.RECITED -> Settled(stringResource(R.string.recite_again_right))

@@ -13,6 +13,7 @@ import com.example.mutqan.domain.recite.Hearing
 import com.example.mutqan.domain.recite.HearingWatch
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
+import com.example.mutqan.domain.recite.ReciteFiles
 import com.example.mutqan.domain.recite.ReciteKnock
 import com.example.mutqan.domain.recite.Mistake
 import com.example.mutqan.domain.recite.NotedPlace
@@ -75,8 +76,11 @@ data class Left(val place: Place, val mixUps: List<Pair<Int, Int>>)
 /** What became of a place since the recitation ended: the reader says that it was a slip, or read right, or has recited it again without one. */
 enum class Verdict { SLIP, RIGHT, RECITED }
 
-/** A place in the list at the end. [tried]: it was recited again, and was not right yet. */
-data class EndPlace(val noted: NotedPlace, val verdict: Verdict? = null, val tried: Boolean = false) {
+/**
+ * A place in the list at the end. [tried]: it was recited again, and was not right yet. [heard]: a word of the Quran that
+ * what was heard there is like, 0 when none is known.
+ */
+data class EndPlace(val noted: NotedPlace, val verdict: Verdict? = null, val tried: Boolean = false, val heard: Int = 0) {
     val item: ReviewItem get() = noted.item
     /** Only the app saw it, so the reader is asked. Who came back and said it had passed over it indeed. */
     val isUnsure: Boolean get() = !item.sure && !noted.putRight
@@ -435,14 +439,24 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         // Tinted only for the last moments: not kept, but the reader is asked.
         val passing = heard.take.ended().review.filter { r -> r.certainty == Certainty.PASSING && places.none { it.item.touches(r) } }
         val said = heard.log::saidFromMemory
+        val all = (places + passing.map { NotedPlace(it, putRight = false) }).sortedBy { it.item.firstWordId }
+        val words = wordsHeard(all.map { it.item }, heard)
         // Of a portion only its own words count: a surah may begin in the middle of its first page.
         val asked = heard.part?.let { it.from..it.to } ?: 0..Int.MAX_VALUE
         return ReciteEnd(
             take = heard.take.ended(),
-            places = (places + passing.map { NotedPlace(it, putRight = false) }).sortedBy { it.item.firstWordId }.map(::EndPlace),
+            places = all.map { EndPlace(it, heard = words[it.item] ?: 0) },
             pages = heard.lastOn.keys.filter { page -> ReciteOutcome.isRecited(quran.page(page).lines.flatMap { it.wordIds }.filter { it in asked }, said) }.sorted(),
             helped = heard.log.isHelped
         )
+    }
+
+    /** The words of the Quran that were heard at [items], where that is clear enough to say. */
+    private fun wordsHeard(items: List<ReviewItem>, heard: Listening): Map<ReviewItem, Int> {
+        val sounds = items.mapNotNull { item -> heard.log.soundsAt(item)?.let { item to it } }
+        if (sounds.isEmpty()) return emptyMap()
+        val words = ReciteFiles.words(getApplication(), heard.ids)
+        return sounds.associate { (item, got) -> item to got.wordIn(words, item.firstWordId) }
     }
 
     /** The user uncovered a verse to look at it while reciting. */
@@ -634,6 +648,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun heard(of: Listening, before: ReciteTake, told: List<Heard>): ReciteTake {
+        told.forEach { if (it is Heard.Doubt) of.log.hear(it) }
         // Followed step by step: a mark can come and go within one piece of sound.
         val take = told.fold(before) { t, h -> t.hear(h).also { if (it !== t) of.log.follow(it) } }
         if (take === before) return before

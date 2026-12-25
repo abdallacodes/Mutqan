@@ -148,6 +148,7 @@ sealed interface Heard {
     /**
      * A possible mistake at [at]. It counts once [sure]; [over] says it was none (the reader put it right, or it could not
      * be judged). [id] is the same each time it is spoken of. [closing]: what was heard there is «صدق الله العظيم».
+     * [sounds]: what was heard and what was due, null when nothing was heard there.
      */
     data class Doubt(
         val id: String,
@@ -155,7 +156,8 @@ sealed interface Heard {
         val at: WordAt,
         val sure: Boolean,
         val over: Boolean,
-        val closing: Boolean = false
+        val closing: Boolean = false,
+        val sounds: Sounds? = null
     ) : Heard {
         companion object {
             /**
@@ -171,7 +173,8 @@ sealed interface Heard {
                 }
                 val sure = state == "confirmed" || isDue
                 val closing = heard != null && isClosing(heard, due.orEmpty())
-                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing)
+                val sounds = if (due.isNullOrEmpty() || heard.isNullOrEmpty()) null else Sounds(due, heard)
+                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing, sounds)
             }
 
             /** Some verses have these words themselves. */

@@ -1,6 +1,8 @@
 package com.example.mutqan.domain.recite
 
 import android.content.Context
+import android.util.JsonReader
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -21,6 +23,8 @@ object ReciteFiles {
     /** [key]: where the engine looks for it. [name]: what it is called in our release. [origin]: where Tilawa keeps it. */
     private class Part(val key: String, val name: String, val origin: String, val bytes: Long, val sha256: String)
 
+    private const val REFERENCE = "reference/ref-v6-45.json"
+
     // As Tilawa 3.0.0 lists them (its models-v6.json); another version of the library may want other files.
     private val PARTS = listOf(
         Part(
@@ -33,7 +37,7 @@ object ReciteFiles {
             13_692_713, "292b3eb01361e3d6c43b4ab07f68770026708e74abd0f9b0a91fc95057299a2a"
         ),
         Part(
-            "reference/ref-v6-45.json", "ref-v6-45.json", "reference/ref-v6-45.json",
+            REFERENCE, "ref-v6-45.json", REFERENCE,
             2_274_422, "09d628ac59dde4dd5f2c6cb159a3019f1ac95761c012d2eea347991aadc8ee08"
         )
     )
@@ -61,6 +65,49 @@ object ReciteFiles {
 
     fun delete(context: Context) {
         folder(context).deleteRecursively()
+    }
+
+    /**
+     * The words of the Quran as the listener writes their sounds, each once, with the ids of the places where it stands. None
+     * when they cannot be read. It takes a moment: not for the main thread.
+     */
+    fun words(context: Context, ids: WordIds): List<SpokenWord> = try {
+        val sounds = ArrayList<String>()
+        val places = ArrayList<Pair<Int, Int>>()
+        JsonReader(File(folder(context), REFERENCE).bufferedReader()).use { json ->
+            json.beginObject()
+            while (json.hasNext()) when (json.nextName()) {
+                // The word, its sounds, and more that is not needed here.
+                "dict" -> json.eachArray { skipValue(); sounds += nextString() }
+                // The surah, the verse, and which words of those it has.
+                "packedAyahs" -> json.eachArray {
+                    val surah = nextInt()
+                    val ayah = nextInt()
+                    var word = 0
+                    beginArray()
+                    while (hasNext()) places += nextInt() to ids.of(WordAt(surah, ayah, ++word))
+                    endArray()
+                }
+                else -> json.skipValue()
+            }
+        }
+        val at = places.groupBy({ it.first }, { it.second })
+        sounds.mapIndexedNotNull { i, s -> at[i]?.let { SpokenWord(s, it) } }
+    } catch (e: Exception) {
+        Log.w("ReciteFiles", "the words' sounds could not be read", e)
+        emptyList()
+    }
+
+    /** Reads the beginning of every array in the array that comes, and passes over the rest of it. */
+    private inline fun JsonReader.eachArray(read: JsonReader.() -> Unit) {
+        beginArray()
+        while (hasNext()) {
+            beginArray()
+            read()
+            while (hasNext()) skipValue()
+            endArray()
+        }
+        endArray()
     }
 
     private suspend fun fetch(part: Part, target: File, onProgress: (Long) -> Unit) {

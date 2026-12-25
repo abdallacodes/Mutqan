@@ -41,6 +41,7 @@ class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.E
     private var take = ReciteTake(ids, cue)
     private val marked = LinkedHashMap<Int, ReviewItem>()
     private val byHand = HashSet<Int>()
+    private val doubts = HashMap<Pair<ReviewKind, Int>, Heard.Doubt>()
 
     val words: Int get() = take.wordsRead - ids.count(cue)
 
@@ -51,6 +52,16 @@ class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.E
         if (take.review != this.take.review) for (place in take.review) if (place.isKept) marked[place.firstWordId] = place
         this.take = take
     }
+
+    /** What the listener doubts, for [soundsAt]: the latest it says of a word, unless it had confirmed another before. */
+    fun hear(doubt: Heard.Doubt) {
+        if (doubt.sounds == null || doubt.kind == ReviewKind.MISSED) return
+        val key = doubt.kind to ids.of(doubt.at)
+        if (doubt.sure || doubts[key]?.sure != true) doubts[key] = doubt
+    }
+
+    /** What was heard at [item] in place of its first word, or besides it; null where the listener does not say. */
+    fun soundsAt(item: ReviewItem): Sounds? = doubts[item.kind to item.firstWordId]?.sounds
 
     /** The user uncovered this verse to look at it: saying it then shows nothing about their memory. */
     fun shownByHand(ayahId: Int) { byHand += ayahId }

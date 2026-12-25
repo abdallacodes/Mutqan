@@ -1988,6 +1988,7 @@
     <string name="recite_kind_missed">لم يُسمع</string>
     <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>
     <string name="recite_kind_extra">ربما زيدت كلمة هنا</string>
+    <string name="recite_heard_like">سُمع ما يشبه:</string>
     <string name="recite_kind_prompted">لُقّنتَها</string>
     <string name="recite_kind_paused">توقفتَ طويلًا قبلها</string>
     <plurals name="recite_to_review">

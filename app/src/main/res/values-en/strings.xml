@@ -1725,6 +1725,7 @@
     <string name="recite_put_right">put right at once</string>
     <string name="recite_kind_missed">Not heard</string>
     <string name="recite_kind_other">Another word may have been read</string>
+    <string name="recite_heard_like">It sounded like:</string>
     <string name="recite_kind_prompted">Prompted</string>
     <string name="recite_kind_paused">A long pause before it</string>
     <string name="recite_kind_extra">A word may have been added here</string>
