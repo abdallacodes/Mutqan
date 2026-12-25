@@ -1649,12 +1649,12 @@
     <string name="trail_cd_show">Where you have been (%1$d)</string>
 
     <string name="recite_title">Recite aloud</string>
-    <string name="recite_what">Recite aloud from memory: each word appears on the page as you say it, and what may need another look is marked.</string>
+    <string name="recite_what">Recite aloud from memory: each word appears on the page once you have said it, and what may need another look is marked.</string>
     <string name="recite_private">It all works on your device: your voice is not kept and not sent anywhere.</string>
     <string name="recite_limits">It can mishear, and it does not replace reciting to a teacher.</string>
     <string name="recite_download_once">Downloaded once, then it works offline.</string>
     <string name="recite_mode_show">Words appear</string>
-    <string name="recite_mode_show_hint">Each word is uncovered as you say it</string>
+    <string name="recite_mode_show_hint">Each word is uncovered once you have finished it</string>
     <string name="recite_mode_cover">The page stays covered</string>
     <string name="recite_mode_cover_hint">Like reciting without a Mushaf: you see where you are and what to review, but no words</string>
     <string name="recite_settings">Settings for reciting aloud</string>

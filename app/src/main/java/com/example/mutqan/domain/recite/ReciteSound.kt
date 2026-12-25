@@ -63,11 +63,17 @@ object ReciteSound {
 /**
  * How much of the sound held the reader's voice: what is not far quieter than the loudest of late. The loudest is forgotten
  * slowly, so that a room's own noise is not taken for a voice while the reader is thinking.
+ *
+ * It also tells how long the voice has been silent. There a voice that trails off at the end of a long madd still counts, and
+ * a noisy room does not: silence is what is hardly louder than the quietest moment of the last seconds.
  */
 class VoiceMeter {
     private var samples = 0L
     private var voiced = 0L
     private var loudest = 0f
+    private var quiet = 0L
+    private val latest = FloatArray(ROOM_PIECES) { Float.MAX_VALUE }
+    private var next = 0
 
     fun hear(pcm: FloatArray): Heard.Time {
         var sum = 0f
@@ -76,8 +82,14 @@ class VoiceMeter {
         loudest = maxOf(loudest * FORGET, loud)
         samples += pcm.size
         if (loud > LEAST && loud > loudest * SHARE) voiced += pcm.size
-        return Heard.Time(samples * 1000 / ReciteSound.RATE, voiced * 1000 / ReciteSound.RATE)
+        latest[next] = loud
+        next = (next + 1) % ROOM_PIECES
+        val speaks = loud > LEAST && loud > loudest * TRAIL_SHARE && loud > latest.min() * ABOVE_ROOM
+        quiet = if (speaks) 0L else quiet + pcm.size
+        return Heard.Time(ms(samples), ms(voiced), ms(quiet))
     }
+
+    private fun ms(samples: Long) = samples * 1000 / ReciteSound.RATE
 
     private companion object {
         /** Quieter than this is a still room. */
@@ -85,5 +97,9 @@ class VoiceMeter {
         const val SHARE = 0.2f
         /** Per tenth of a second: by half in 140 seconds. */
         const val FORGET = 0.9995f
+        const val TRAIL_SHARE = 0.1f
+        /** The room is as loud as the quietest tenth of a second in 15 seconds, and never quite the same. */
+        const val ROOM_PIECES = 150
+        const val ABOVE_ROOM = 1.5f
     }
 }

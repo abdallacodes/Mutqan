@@ -273,7 +273,7 @@ class ReciteTakeTest {
         val t = take(place(2, 1, 1, 2), time(100, 100))
         assertSame(t, t.hear(time(200, 200)))
         val end = take(place(1, 1, 1, 3), place(1, 2, 1, 2), time(100, 100))
-        assertSame("nothing is due after a surah's end", end, end.hear(time(9000, 9000)))
+        assertSame("nothing is due after a surah's end", end, end.hear(time(6000, 6000)))
     }
 
     @Test
@@ -281,10 +281,80 @@ class ReciteTakeTest {
         val voice = FloatArray(1600) { if (it % 2 == 0) 0.1f else -0.1f }
         val room = FloatArray(1600) { if (it % 2 == 0) 0.01f else -0.01f }
         val meter = VoiceMeter()
-        assertEquals(time(100, 100), meter.hear(voice))
+        assertEquals(time(100, 100), meter.hear(voice).copy(quietMs = 0))
         repeat(899) { meter.hear(room) }
-        assertEquals(time(90_100, 100), meter.hear(room))
+        assertEquals(time(90_100, 100), meter.hear(room).copy(quietMs = 0))
         assertEquals(time(90_200, 200), meter.hear(voice))
-        assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.001f }))
+        assertEquals("a still room", time(100, 0), VoiceMeter().hear(FloatArray(1600) { 0.001f }).copy(quietMs = 0))
+    }
+
+    private fun sound(loud: Float) = FloatArray(1600) { if (it % 2 == 0) loud else -loud }
+
+    /** How long the voice has been silent after each tenth of a second of [loud]. */
+    private fun VoiceMeter.quiet(vararg loud: Float) = loud.map { hear(sound(it)).quietMs }
+
+    @Test
+    fun `the voice is silent when it stops, not when it trails off or the room is loud`() {
+        val still = VoiceMeter()
+        still.quiet(0.001f, 0.1f, 0.12f)
+        assertEquals("a madd that trails off", listOf(0L, 0L, 0L), still.quiet(0.06f, 0.03f, 0.015f))
+        assertEquals(listOf(100L, 200L, 0L), still.quiet(0.008f, 0.004f, 0.1f))
+
+        val loud = VoiceMeter()
+        loud.quiet(0.03f, 0.031f, 0.1f, 0.12f)
+        assertEquals("a fan or a street", listOf(100L, 200L, 300L), loud.quiet(0.03f, 0.036f, 0.032f))
+        assertEquals(listOf(0L), loud.quiet(0.1f))
+    }
+
+    @Test
+    fun `a word is shown once it is finished`() {
+        val begun = take(place(1, 1, 1), time(100), time(3000))
+        assertEquals("however long its madd", emptySet<Int>(), begun.shown)
+        assertEquals(1, begun.saying)
+        assertEquals("the record has it", setOf(1), begun.read)
+
+        val next = begun.hear(place(1, 1, 1, 2))
+        assertEquals("the next begins", setOf(1), next.shown)
+        assertEquals(2, next.saying)
+        assertEquals("a letter that stops the breath", setOf(1), next.hear(time(3300).copy(quietMs = 300)).shown)
+
+        val paused = next.hear(time(3600).copy(quietMs = 500))
+        assertEquals("the voice stops", setOf(1, 2), paused.shown)
+        assertEquals(0, paused.saying)
+        assertEquals("the end", setOf(1, 2), next.ended().shown)
+    }
+
+    @Test
+    fun `a verse's number comes with its last word`() {
+        val last = take(place(1, 1, 1, 3))
+        assertEquals(setOf(1, 2), last.shown)
+        assertEquals(setOf(1, 2, 3, 4), last.read)
+        assertEquals(setOf(1, 2, 3, 4), last.hear(time(900).copy(quietMs = 600)).shown)
+        assertEquals("the next verse", setOf(1, 2, 3, 4), last.hear(place(1, 1, 1, 3)).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 1))).shown)
+    }
+
+    @Test
+    fun `a word that was shown stays when it is said again`() {
+        val t = take(place(2, 1, 1, 4), time(100).copy(quietMs = 500))
+        assertEquals(setOf(8, 9, 10, 11, 12), t.shown)
+        assertEquals(t.shown, t.hear(place(2, 1, 1, 4)).shown)
+        val again = take(place(2, 1, 1, 4), time(100).copy(quietMs = 500), place(2, 1, 1), place(2, 1, 1, 2), place(2, 1, 1, 4))
+        assertEquals(setOf(8, 9, 10, 11, 12), again.shown)
+    }
+
+    @Test
+    fun `where the room never falls silent a word is shown in the end`() {
+        val t = take(place(1, 1, 1, 2), time(1000))
+        assertEquals(setOf(1), t.hear(time(6900)).shown)
+        assertEquals(setOf(1, 2), t.hear(time(7000)).shown)
+        assertSame("nothing new", t, t.hear(time(1100)))
+    }
+
+    @Test
+    fun `when something else is heard the word before it is finished`() {
+        val t = take(place(1, 1, 1, 2), time(100, 100), doubt(WordAt(1, 1, 3), sure = false), time(200, 200))
+        assertEquals(setOf(1), t.shown)
+        assertEquals(setOf(1, 2), t.hear(time(900, 900)).shown)
+        assertEquals(listOf(3), t.hear(time(900, 900)).review.map { it.firstWordId })
     }
 }

@@ -52,8 +52,8 @@ import androidx.compose.ui.graphics.luminance
  * Covers the words of a page for reciting from memory: every ayah is drawn as grey bars in place of its words
  * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it, or the word itself is
  * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
- * with [reviewTint], whether shown or still covered. A page recited without uncovering anything has its place shown on the
- * bars: those of [saidWords] take the colour [placeTint], and the bar of [hereWord], the word reached, stands out.
+ * with [reviewTint], whether shown or still covered. While the page is recited the bar of [hereWord], the word being said,
+ * stands out in the colour [placeTint]; where nothing is uncovered the bars of [saidWords] take that colour too, paler.
  */
 class PageCover(
     val revealedAyahs: Set<Int>,

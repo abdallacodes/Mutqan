@@ -96,13 +96,16 @@ sealed interface Heard {
      */
     data class Doubt(val id: String, val kind: ReviewKind, val at: WordAt, val sure: Boolean, val over: Boolean) : Heard
 
-    /** So much has been listened to since the start, and the reader's voice was in [voicedMs] of it. */
-    data class Time(val ms: Long, val voicedMs: Long) : Heard
+    /** So much has been listened to since the start, the reader's voice was in [voicedMs] of it, and has been silent for [quietMs]. */
+    data class Time(val ms: Long, val voicedMs: Long, val quietMs: Long = 0) : Heard
 }
 
 /**
  * One recitation as heard so far. What was recited is [read] (word ids, the number marker of a finished verse with them) and
  * is shown on the covered page. What was passed over stays covered, so the reader can still go back and say it.
+ *
+ * The listener names a word at its first sounds, which on a long madd is seconds before its end. To show it then would give
+ * it away, so the word being said ([saying]) is not [shown] until the next one begins or the voice stops.
  *
  * From memory the order is what counts. The listener names the place of whatever it hears, so a wrong word that stands
  * elsewhere is heard there: it is not shown there unless the reader goes on from it for a while ([HELD_FAR]). And words
@@ -131,7 +134,10 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val slip: Slip? = null,
         /** The last place heard, and how much voice there had been by then (null until told). */
         val place: Pair<Int, Int>? = null,
-        val voice: Long? = null
+        val voice: Long? = null,
+        /** The word begun and not finished, 0 when there is none, and since when (null until told). */
+        val saying: Int = 0,
+        val sayingSince: Long? = null
     )
 
     /** [own]: not the listener's, but a gap seen here. */
@@ -145,8 +151,20 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     constructor(ids: WordIds) : this(ids, Now())
 
-    /** The words recited, and shown. */
+    /** The words recited, with the one being said. */
     val read: Set<Int> get() = now.read
+
+    /** The word that has begun and is not finished, 0 when there is none. */
+    val saying: Int get() = now.saying
+
+    /** The words said to their end: [read] without [saying], and without the number of the verse that it ends. */
+    val shown: Set<Int> by lazy {
+        when {
+            saying == 0 -> read
+            ids.isMarker(saying + 1) -> read - setOf(saying, saying + 1)
+            else -> read - saying
+        }
+    }
 
     /** The word reached, 0 before any is heard. */
     val at: Int get() = now.at
@@ -177,8 +195,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     fun hear(heard: Heard): ReciteTake = when (heard) {
         is Heard.Place -> reach(heard)
         is Heard.Doubt -> doubt(heard)
-        is Heard.Time -> passed(heard)
+        is Heard.Time -> finished(heard).passed(heard)
     }
+
+    /** Nothing more will be heard: the word being said is taken as finished. */
+    fun ended(): ReciteTake = if (saying == 0) this else with(now.copy(saying = 0, sayingSince = null))
 
     private fun reach(place: Heard.Place): ReciteTake {
         val start = ids.of(place.from)
@@ -211,7 +232,12 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
         // A mark stays until its word is said, also when the reader goes back to come to it again.
         val slip = now.slip?.takeIf { to == at || it.shown && inOrder && it.word !in from..end }
-        val on = heard.copy(earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip)
+        // One that was shown already does not go away for being said again.
+        val saying = if (to == at && to in kept) now.saying else if (to in kept) 0 else to
+        val on = heard.copy(
+            earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip,
+            saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying }
+        )
         if (inOrder) return with(on.copy(read = kept + (from..end)))
         val shown = now.doubts.values.fold(kept) { shown, d -> if (d.word >= now.stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
@@ -256,6 +282,17 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         return if (doubt == null && before.doubt != null) before.copy(doubt = null) else before
     }
 
+    /** The word being said has ended once the voice stops, or when it has been too long for one word: a room can be loud. */
+    private fun finished(time: Heard.Time): ReciteTake {
+        val since = now.sayingSince
+        return when {
+            saying == 0 -> this
+            time.quietMs >= PAUSE_MS || since != null && time.ms - since >= LONGEST_MS -> ended()
+            since == null -> with(now.copy(sayingSince = time.ms))
+            else -> this
+        }
+    }
+
     /** The same take for as long as nothing shows, since this comes with every piece of sound. */
     private fun passed(time: Heard.Time): ReciteTake {
         if (at == 0 || now.slip?.shown == true) return this
@@ -268,7 +305,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val wait = if (ids.isFirst(ids.after(at))) SLIP_VERSE_MS else SLIP_MS
         val shows = since != null && time.ms - since >= wait || time.voicedMs - voice >= STUCK_MS
         val due = (if (shows) slipped() else null) ?: return this
-        return with(now.copy(slip = due.copy(shown = true)))
+        return with(now.copy(slip = due.copy(shown = true), saying = 0, sayingSince = null))
     }
 
     /** A verse begins and is broken off for another, at [next]: its opening sounds had counted as read. */
@@ -304,5 +341,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val SLIP_VERSE_MS = 3_000L
         /** So much voice without a new place is something else too. Slow reciters stay on one word for 3 seconds. */
         const val STUCK_MS = 5_000L
+        /** Silence that ends a word. Shorter ones come within a word too, at a letter that stops the breath. */
+        const val PAUSE_MS = 500L
+        /** The longest word measured, by a slow reciter, went on for 5.1 seconds after it was named. */
+        const val LONGEST_MS = 6_000L
     }
 }

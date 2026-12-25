@@ -616,12 +616,14 @@ fun MushafViewerScreen(
             cover = if (coverOn) PageCover(
                 revealedAyahs = revealed,
                 partial = partial,
-                shownWords = if (recite.covered) emptySet() else recite.take?.read.orEmpty(),
+                shownWords = if (recite.covered) emptySet() else recite.take?.shown.orEmpty(),
                 reviewWords = recite.take?.reviewWords.orEmpty(),
                 reviewTint = MushafReviewTint,
                 saidWords = if (recite.covered) recite.take?.read.orEmpty() else emptySet(),
-                hereWord = if (recite.covered && recite.listening) recite.take?.at ?: 0 else 0,
-                placeTint = placeTint
+                // Where words appear, the one being said stands out until it is finished and appears.
+                hereWord = if (!recite.listening) 0 else (if (recite.covered) recite.take?.at else recite.take?.saying) ?: 0,
+                // Softer where words appear, since it moves with every word.
+                placeTint = if (recite.covered) placeTint else placeTint.copy(alpha = 0.45f)
             ) else null,
             onReveal = { ayahId -> if (recite.listening) touchedWhileListening() else revealTap(ayahId) },
             onHoldCovered = { ayahId -> revealHeld(ayahId) },

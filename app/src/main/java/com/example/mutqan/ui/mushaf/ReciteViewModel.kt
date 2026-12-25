@@ -116,7 +116,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                     listening = null
                     _state.update {
                         it.copy(
-                            phase = RecitePhase.OFF, latest = null, stopped = stopped,
+                            phase = RecitePhase.OFF, take = it.take?.ended(), latest = null, stopped = stopped,
                             places = heard?.log?.places().orEmpty(), ended = (it.take?.wordsRead ?: 0) > 0
                         )
                     }
