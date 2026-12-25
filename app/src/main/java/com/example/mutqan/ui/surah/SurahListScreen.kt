@@ -138,7 +138,6 @@ fun SurahListScreen(
         }
     }
 
-    var showHelpDialog by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     val lists by viewModel.lists.collectAsState()
@@ -173,7 +172,7 @@ fun SurahListScreen(
                 IconButton(onClick = onSearchClick) {
                     Icon(Icons.Default.Search, contentDescription = stringResource(R.string.nav_search))
                 }
-                TopBarOverflowMenu(onHelpClick = { showHelpDialog = true }, onSettingsClick = onSettingsClick)
+                TopBarOverflowMenu(onHelpClick = null, onSettingsClick = onSettingsClick)
             }
         )
 
@@ -377,14 +376,6 @@ fun SurahListScreen(
                 naming = null
                 scope.launch { onOpenList(viewModel.createList(name, note)) }
             }
-        )
-    }
-
-    if (showHelpDialog) {
-        com.example.mutqan.ui.components.HelpDialog(
-            title = stringResource(R.string.help_surahs_title),
-            description = stringResource(R.string.help_surahs_desc),
-            onDismiss = { showHelpDialog = false }
         )
     }
 }

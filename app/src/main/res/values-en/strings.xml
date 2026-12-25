@@ -227,7 +227,7 @@
     <string name="help_journal_desc">Track your daily revisions by logging the page range and difficulty. The app calculates your memory stability based on these logs.</string>
     <string name="help_vault_title">Vault Help</string>
     <string name="help_vault_desc">Organize similar verses into folders and groups to resolve confusion. You can export folders to share your work with others.</string>
-    <string name="help_surahs_title">Surah List Help</string>
+    <string name="help_surahs_title">The surah list</string>
     <string name="help_surahs_desc">Tap a surah or a juz to read it in the Mushaf. Surahs you have memorised are marked, and the search takes a surah name, a surah number or a page number. The look-alikes count opens the groups of similar verses linked to that surah. In “My lists” you gather verses for any purpose, adding them from the Mushaf or from Search.</string>
 
     <!-- Verse Search Screen -->

@@ -29,7 +29,8 @@ private val topics = listOf(
     Topic(R.string.how_s3_title, R.string.how_s3_body),
     Topic(R.string.how_s4_title, R.string.how_s4_body),
     Topic(R.string.how_s5_title, R.string.how_s5_body),
-    Topic(R.string.how_s6_title, R.string.how_s6_body)
+    Topic(R.string.how_s6_title, R.string.how_s6_body),
+    Topic(R.string.help_surahs_title, R.string.help_surahs_desc)
 )
 
 /** How the app works, and when a page moves between weak, fair and strong. */
