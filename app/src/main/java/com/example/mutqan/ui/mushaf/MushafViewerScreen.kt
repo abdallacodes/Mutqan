@@ -440,7 +440,9 @@ fun MushafViewerScreen(
         showHeader = false
         coverBarsHidden = false
         coverAgain()
-        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteCovered, reciteBuzz, reciteKnock)
+        val spread = (currentPage - 1) / 2
+        val pages = if (useSpreadLayout) listOfNotNull(spreadRightPage(spread), spreadLeftPage(spread)) else listOf(currentPage)
+        reciter.start(pages, reciteCovered, reciteBuzz, reciteKnock)
     }
     val micNeeded = stringResource(R.string.recite_mic_needed)
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -1219,6 +1221,17 @@ fun MushafViewerScreen(
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
+                    // Where the page holds several surahs: which one is coming, until the first word says it.
+                    val choosing = recite.phase == RecitePhase.LISTENING && recite.page == 0 && recite.surahs.isNotEmpty()
+                    if (choosing) {
+                        MushafChoices(
+                            backdrop, colors,
+                            names = recite.surahs.map { SurahData.nameOf(it) },
+                            chosen = recite.surahs.indexOf(recite.expected),
+                            onChoose = { reciter.expect(recite.surahs[it]) },
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
                     MushafCoverBar(
                         backdrop = backdrop,
                         colors   = colors,
@@ -1243,7 +1256,11 @@ fun MushafViewerScreen(
                                     ReviewKind.MISSED -> R.string.recite_now_missed
                                     ReviewKind.OTHER -> R.string.recite_now_other
                                     ReviewKind.EXTRA -> R.string.recite_now_extra
-                                    null -> if (recite.page == 0) R.string.recite_hint_listening else R.string.recite_listening
+                                    null -> when {
+                                        choosing -> R.string.recite_hint_choose
+                                        recite.page == 0 -> R.string.recite_hint_listening
+                                        else -> R.string.recite_listening
+                                    }
                                 }
                             }
                         ),

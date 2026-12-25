@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -501,6 +505,42 @@ internal fun MushafNotice(
                     tint = colors.ink,
                     modifier = Modifier.size(20.dp)
                 )
+            }
+        }
+    }
+}
+
+/** A few [names] in a pill over the bar, one of them [chosen]. */
+@Composable
+internal fun MushafChoices(
+    backdrop: GlassBackdrop,
+    colors: MushafColors,
+    names: List<String>,
+    chosen: Int,
+    onChoose: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    MushafGlass(backdrop, colors, CircleShape, modifier) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()).selectableGroup().padding(4.dp)) {
+            names.forEachIndexed { i, name ->
+                val on = i == chosen
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(CircleShape)
+                        .background(if (on) accentOn(colors) else Color.Transparent)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { onChoose(i) })
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (on) FontWeight.SemiBold else null,
+                        color = if (on) colors.bg else colors.ink,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
