@@ -1284,15 +1284,6 @@
     <string name="mushaf_cd_uncover">إظهار النص</string>
     <string name="mushaf_cover_hint">اضغط على آية لإظهارها</string>
     <string name="mushaf_cover_again">أخفِ الكل</string>
-    <string name="mushaf_cover_title">سمِّع من حفظك</string>
-    <plurals name="mushaf_cover_shown">
-        <item quantity="zero">لم تُكشف آية</item>
-        <item quantity="one">كُشفت آية واحدة</item>
-        <item quantity="two">كُشفت آيتان</item>
-        <item quantity="few">كُشفت %d آيات</item>
-        <item quantity="many">كُشفت %d آية</item>
-        <item quantity="other">كُشفت %d آية</item>
-    </plurals>
     <string name="mushaf_cd_hide_bars">إخفاء الأشرطة</string>
     <string name="mushaf_cd_show_bars">إظهار الأشرطة</string>
     <string name="mushaf_menu_book_view">عرض ككتاب</string>
@@ -1916,9 +1907,6 @@
     <string name="recite_mode_cover">تبقى الصفحة مغطاة</string>
     <string name="recite_mode_cover_hint">كالتسميع دون مصحف: ترى أين وصلت وما يحتاج إلى مراجعة، ولا تنكشف كلمة</string>
     <string name="recite_settings">إعدادات التسميع بالصوت</string>
-    <string name="recite_set_show">تظهر الكلمات</string>
-    <string name="recite_set_cover">تبقى مغطاة</string>
-    <string name="recite_set_buzz">اهتزاز</string>
     <string name="recite_buzz">الاهتزاز عند موضع المراجعة</string>
     <string name="recite_buzz_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>
@@ -1928,15 +1916,16 @@
     <string name="recite_start">ابدأ التسميع</string>
     <string name="recite_cd_start">ابدأ التسميع بالصوت</string>
     <string name="recite_cd_stop">أوقف الاستماع</string>
+    <string name="recite_finish">إنهاء</string>
+    <string name="recite_bar_settings">الإعدادات</string>
+    <string name="recite_bar_history">السجل</string>
     <string name="recite_mic_needed">يحتاج التسميع بالصوت إلى الميكروفون. يمكنك السماح به من إعدادات التطبيق.</string>
     <string name="recite_failed">تعذّر الاستماع. حاول مرة أخرى.</string>
     <string name="recite_stopped_quiet">توقّف الاستماع لأنه لم تُسمع تلاوة منذ مدة.</string>
     <string name="recite_preparing">جارٍ التحضير…</string>
     <string name="recite_listening">جارٍ الاستماع…</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
-    <string name="recite_hint_stop">اضغط على المربع حين تنتهي</string>
     <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
-    <string name="recite_hint_review">اضغط هنا لرؤيتها مجموعة</string>
     <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>
     <string name="recite_now_other">راجع الكلمة الملوّنة</string>
     <string name="recite_now_extra">ربما زيدت كلمة عند الموضع الملوّن</string>

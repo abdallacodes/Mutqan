@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.produceState
@@ -110,6 +111,7 @@ import com.example.mutqan.ui.audio.RecitationBar
 import com.example.mutqan.ui.audio.RecitationSheet
 import com.example.mutqan.ui.audio.rememberAskForNotifications
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -140,6 +142,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -594,6 +597,12 @@ fun MushafViewerScreen(
     fun moveOnTrail(moved: PlaceTrail) {
         trail = moved
         moved.places.getOrNull(moved.at)?.let { goToPlace(it) }
+    }
+    var coverHint by remember { mutableStateOf(false) }
+    LaunchedEffect(coverOn) {
+        coverHint = coverOn
+        delay(COVER_HINT_MS)
+        coverHint = false
     }
     val placeTint = accentOn(colors)
     val marks = remember(groupAyahs, savedPassages, showGroupAyahs, subjectTints, peekAyahId, coverOn, revealed, partial, recite.take, recite.covered, recite.listening, placeTint, quarterStarts, playback.ayahId, spotlight) {
@@ -1110,39 +1119,77 @@ fun MushafViewerScreen(
                 enter   = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
                 exit    = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
             ) {
-                MushafCoverBar(
-                    backdrop   = backdrop,
-                    colors     = colors,
-                    hint       = stringResource(
-                        when {
-                            recite.listening && barSaysHold -> R.string.recite_hold_to_reveal
-                            recite.listening -> when (recite.latest?.kind) {
-                                ReviewKind.MISSED -> R.string.recite_now_missed
-                                ReviewKind.OTHER -> R.string.recite_now_other
-                                ReviewKind.EXTRA -> R.string.recite_now_extra
-                                null -> if (recite.page == 0) R.string.recite_hint_listening else R.string.recite_hint_stop
+                val anyShown = revealed.isNotEmpty() || partial.isNotEmpty() || recite.take != null
+                val tools = buildList {
+                    if (canRecite) add(MushafTool(
+                        icon = Icons.Filled.Tune,
+                        label = stringResource(R.string.recite_bar_settings),
+                        description = stringResource(R.string.recite_settings),
+                        active = false,
+                        onClick = { showReciteSheet = true }
+                    ))
+                    if (canRecite) add(MushafTool(
+                        icon = Icons.AutoMirrored.Filled.FactCheck,
+                        label = stringResource(R.string.recite_bar_history),
+                        description = stringResource(R.string.recite_history_open),
+                        active = false,
+                        onClick = onOpenReciteHistory
+                    ))
+                    if (anyShown) add(MushafTool(
+                        icon = Icons.Filled.VisibilityOff,
+                        label = stringResource(R.string.mushaf_tool_cover),
+                        description = stringResource(R.string.mushaf_cover_again),
+                        active = false,
+                        onClick = { coverAgain() }
+                    ))
+                    add(MushafTool(
+                        icon = Icons.Filled.Visibility,
+                        label = stringResource(R.string.mushaf_tool_uncover),
+                        description = stringResource(R.string.mushaf_cd_uncover),
+                        active = false,
+                        onClick = { coverOn = false; coverAgain() }
+                    ))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val toReview = recite.places.size
+                    if (toReview > 0 && !recite.listening) {
+                        MushafNotice(
+                            backdrop, colors, pluralStringResource(R.plurals.recite_to_review, toReview, toReview),
+                            modifier = Modifier.padding(bottom = 8.dp), onClick = { reciter.showEnd(true) }
+                        )
+                    }
+                    // Said once when the page is covered, and not for long: the bar itself has no room for a sentence.
+                    AnimatedVisibility(visible = coverHint && !anyShown && !recite.listening && !compactBars, enter = fadeIn(), exit = fadeOut()) {
+                        MushafNotice(
+                            backdrop, colors, stringResource(if (revealSteps) R.string.mushaf_cover_hint_steps else R.string.mushaf_cover_hint),
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    MushafCoverBar(
+                        backdrop = backdrop,
+                        colors   = colors,
+                        tools    = tools,
+                        onTuck   = { coverBarsHidden = true; showHeader = false },
+                        modifier = if (compactBars) Modifier.padding(bottom = 4.dp)
+                                   else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (showHeader) 8.dp else 0.dp),
+                        compact  = compactBars,
+                        onRecite = if (canRecite) ::recitePressed else null,
+                        recite   = recite.phase,
+                        status   = stringResource(
+                            when {
+                                recite.phase == RecitePhase.STARTING -> R.string.recite_preparing
+                                barSaysHold -> R.string.recite_hold_to_reveal
+                                else -> when (recite.latest?.kind) {
+                                    ReviewKind.MISSED -> R.string.recite_now_missed
+                                    ReviewKind.OTHER -> R.string.recite_now_other
+                                    ReviewKind.EXTRA -> R.string.recite_now_extra
+                                    null -> if (recite.page == 0) R.string.recite_hint_listening else R.string.recite_listening
+                                }
                             }
-                            recite.places.isNotEmpty() -> R.string.recite_hint_review
-                            revealSteps -> R.string.mushaf_cover_hint_steps
-                            else -> R.string.mushaf_cover_hint
-                        }
-                    ),
-                    shownCount = (revealed + partial.keys).size,
-                    onCoverAll = { coverAgain() },
-                    onEnd      = { coverOn = false; coverAgain() },
-                    onTuck     = { coverBarsHidden = true; showHeader = false },
-                    modifier   = if (compactBars) Modifier.padding(bottom = 4.dp)
-                                 else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (showHeader) 8.dp else 0.dp),
-                    compact    = compactBars,
-                    onRecite   = if (canRecite) ::recitePressed else null,
-                    recite     = recite.phase,
-                    toReview   = recite.places.size,
-                    onReview   = { reciter.showEnd(true) },
-                    recited    = recite.take != null,
-                    setting    = if (!canRecite) null else stringResource(if (reciteCovered) R.string.recite_set_cover else R.string.recite_set_show) +
-                        if (reciteBuzz) " · " + stringResource(R.string.recite_set_buzz) else "",
-                    onSetting  = { showReciteSheet = true }
-                )
+                        ),
+                        marked   = MushafReviewTint.takeIf { recite.latest != null && !barSaysHold }
+                    )
+                }
             }
             AnimatedVisibility(
                 visible  = showHeader,
@@ -1739,6 +1786,8 @@ private fun pagesHeightToFill(width: Int, book: Boolean, bookSpread: Boolean, tw
 
 /** How long the bar says how to uncover a verse on purpose, after a tap that did not. */
 private const val HOLD_HINT_MS = 4_000L
+/** How long the bar says how to show a verse once the page is covered. */
+private const val COVER_HINT_MS = 6_000L
 
 private val SPINE_WIDTH = 0.5.dp
 private val SPREAD_NUMBERS_HEIGHT = 30.dp

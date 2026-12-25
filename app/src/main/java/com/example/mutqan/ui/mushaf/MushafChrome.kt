@@ -23,17 +23,14 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,8 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -287,227 +284,211 @@ internal fun MushafToolCapsule(
     if (compact) {
         MushafGlass(backdrop, colors, RoundedCornerShape(COMPACT_HEIGHT / 2), modifier) {
             Row(modifier = Modifier.padding(horizontal = 2.dp)) {
-                tools.forEach { tool ->
-                    val tint = if (tool.active) accentOn(colors) else colors.ink
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = COMPACT_HEIGHT)
-                            .clip(RoundedCornerShape(COMPACT_HEIGHT / 2))
-                            .clickable(role = Role.Button, onClick = tool.onClick)
-                            .semantics { contentDescription = tool.description }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(imageVector = tool.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                        Text(
-                            text = tool.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = tint,
-                            maxLines = 1
-                        )
-                    }
-                }
+                tools.forEach { ToolButton(it, colors, compact = true) }
             }
         }
         return
     }
     MushafGlass(backdrop, colors, RoundedCornerShape(32.dp), modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-            tools.forEach { tool ->
-                val tint = if (tool.active) accentOn(colors) else colors.ink
-                Column(
+            tools.forEach { ToolButton(it, colors, compact = false, modifier = Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** A tool with its name under its icon, or beside it when [compact]. */
+@Composable
+private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean, modifier: Modifier = Modifier) {
+    val tint = if (tool.active) accentOn(colors) else colors.ink
+    if (compact) {
+        Row(
+            modifier = modifier
+                .heightIn(min = COMPACT_HEIGHT)
+                .clip(RoundedCornerShape(COMPACT_HEIGHT / 2))
+                .clickable(role = Role.Button, onClick = tool.onClick)
+                .semantics { contentDescription = tool.description }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(imageVector = tool.icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                text = tool.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = tint,
+                maxLines = 1
+            )
+        }
+        return
+    }
+    Column(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClick = tool.onClick)
+            .semantics { contentDescription = tool.description }
+            .padding(horizontal = 2.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(imageVector = tool.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Text(
+            text = tool.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * While the text is covered, a glass pill over the bottom of the page. One filled button leads it: to recite aloud, and
+ * while the page listens, to end that ([onRecite] is null on a phone that cannot). Beside it are the [tools], or while it
+ * listens one line, [status], with a dot of the marks' colour when it speaks of a [marked] place. The last button tucks the
+ * bar away. [compact] is for a screen held sideways: lower, and only as wide as it needs.
+ */
+@Composable
+internal fun MushafCoverBar(
+    backdrop: GlassBackdrop,
+    colors: MushafColors,
+    tools: List<MushafTool>,
+    onTuck: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onRecite: (() -> Unit)? = null,
+    recite: RecitePhase = RecitePhase.OFF,
+    status: String = "",
+    marked: Color? = null
+) {
+    val listening = recite != RecitePhase.OFF
+    val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 32.dp)
+    MushafGlass(backdrop, colors, shape, if (compact) modifier.widthIn(max = 560.dp) else modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .then(if (compact) Modifier else Modifier.fillMaxWidth().heightIn(min = 64.dp))
+                .padding(start = if (compact) 0.dp else 8.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onRecite != null) {
+                val description = stringResource(if (listening) R.string.recite_cd_stop else R.string.recite_cd_start)
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button, onClick = tool.onClick)
-                        .semantics { contentDescription = tool.description }
-                        .padding(horizontal = 2.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .heightIn(min = if (compact) COMPACT_HEIGHT else 48.dp)
+                        .clip(CircleShape)
+                        .background(accentOn(colors))
+                        .clickable(role = Role.Button, onClick = onRecite)
+                        .semantics { contentDescription = description }
+                        .padding(start = 14.dp, end = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(imageVector = tool.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Icon(
+                        imageVector = if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = null,
+                        tint = colors.bg,
+                        modifier = Modifier.size(22.dp)
+                    )
                     Text(
-                        text = tool.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = tint,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
+                        text = stringResource(if (listening) R.string.recite_finish else R.string.mushaf_tool_recite),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.bg,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (listening) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = !compact).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (marked != null) Box(Modifier.size(10.dp).background(marked.copy(alpha = 1f), CircleShape))
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        maxLines = if (compact) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            } else {
+                tools.forEach { ToolButton(it, colors, compact, if (compact) Modifier else Modifier.weight(1f)) }
+            }
+            IconButton(onClick = onTuck, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 44.dp)) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.mushaf_cd_hide_bars),
+                    tint = colors.ink
+                )
+            }
+        }
+    }
+}
+
+/** A line over the bar at the bottom, in a pill of its own; with [onClick] it leads somewhere, and an arrow says so. */
+@Composable
+internal fun MushafNotice(
+    backdrop: GlassBackdrop,
+    colors: MushafColors,
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val shape = RoundedCornerShape(24.dp)
+    MushafGlass(backdrop, colors, shape, modifier) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp) else Modifier.heightIn(min = 40.dp))
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (onClick != null) FontWeight.SemiBold else null,
+                color = colors.ink,
+                textAlign = TextAlign.Center
+            )
+            if (onClick != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.ink,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
 }
 
 /**
- * While the text is covered, a glass pill over the bottom of the page: the microphone to recite aloud (or the mode's mark on
- * a phone that cannot), what to do (or, once verses are shown, how many) with how reciting is set, a button to cover them all again (only when there is something to cover), the way out, and one
- * that tucks it away. [compact] is for a screen held sideways: one line, no hint, only as wide as it needs.
+ * The app's accent as it can be read on the page: lightened on a dark one, and on a light one darkened as far as it needs.
+ * The page has its own colours, so a dark app, whose accent is light, can stand over a light page.
  */
-@Composable
-internal fun MushafCoverBar(
-    backdrop: GlassBackdrop,
-    colors: MushafColors,
-    hint: String,
-    shownCount: Int,
-    onCoverAll: () -> Unit,
-    onEnd: () -> Unit,
-    onTuck: () -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    /** Starts or ends listening to the recitation; null on a phone that cannot. */
-    onRecite: (() -> Unit)? = null,
-    recite: RecitePhase = RecitePhase.OFF,
-    /** Places to look at again after a recitation, and the way to them. */
-    toReview: Int = 0,
-    onReview: () -> Unit = {},
-    recited: Boolean = false,
-    /** How reciting aloud is set, in a few words under the hint, and the way to change it. */
-    setting: String? = null,
-    onSetting: () -> Unit = {}
-) {
-    val accent = accentOn(colors)
-    val height = if (compact) COMPACT_HEIGHT else 40.dp
-    val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 26.dp)
-    val listening = recite != RecitePhase.OFF
-    val reviewing = toReview > 0 && !listening
-    val settable = setting != null && !listening && !reviewing
-    val settingLabel = stringResource(R.string.recite_settings)
-    MushafGlass(backdrop, colors, shape, if (compact) modifier.widthIn(max = 520.dp) else modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .then(if (compact) Modifier else Modifier.fillMaxWidth())
-                .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onRecite != null) {
-                // What the bar is for now: the one filled button in it.
-                IconButton(onClick = onRecite, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 48.dp)) {
-                    Box(
-                        modifier = Modifier.size(if (compact) 32.dp else 40.dp).background(accent, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
-                            contentDescription = stringResource(if (listening) R.string.recite_cd_stop else R.string.recite_cd_start),
-                            tint = colors.bg,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(if (compact) 28.dp else 32.dp)
-                        .background(accent.copy(alpha = 0.14f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Column(
-                modifier = Modifier
-                    .then(if (compact) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
-                    .then(
-                        when {
-                            reviewing -> Modifier.clickable(role = Role.Button, onClick = onReview)
-                            settable -> Modifier.heightIn(min = height).clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button, onClickLabel = settingLabel, onClick = onSetting)
-                            else -> Modifier
-                        }
-                    ),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = when {
-                        recite == RecitePhase.STARTING -> stringResource(R.string.recite_preparing)
-                        listening -> stringResource(R.string.recite_listening)
-                        toReview > 0 -> pluralStringResource(R.plurals.recite_to_review, toReview, toReview)
-                        shownCount == 0 -> stringResource(R.string.mushaf_cover_title)
-                        else -> pluralStringResource(R.plurals.mushaf_cover_shown, shownCount, shownCount)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!compact) {
-                    Text(
-                        text = hint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.muted,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (settable) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Filled.Tune, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = setting.orEmpty(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            if ((shownCount > 0 || recited) && !listening) {
-                IconButton(onClick = onCoverAll, modifier = Modifier.size(height)) {
-                    Icon(
-                        imageVector = Icons.Filled.Replay,
-                        contentDescription = stringResource(R.string.mushaf_cover_again),
-                        tint = colors.ink,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            // While it listens the bar has one thing to do: to stop.
-            val endDescription = stringResource(R.string.mushaf_cd_uncover)
-            if (!listening) Row(
-                modifier = Modifier
-                    .padding(start = 2.dp)
-                    .heightIn(min = if (compact) 32.dp else 36.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f))
-                    .clickable(role = Role.Button, onClick = onEnd)
-                    .semantics { contentDescription = endDescription }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Filled.Visibility, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                Text(
-                    text = stringResource(R.string.mushaf_tool_uncover),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = accent,
-                    maxLines = 1
-                )
-            }
-            IconButton(onClick = onTuck, modifier = Modifier.size(height)) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.mushaf_cd_hide_bars),
-                    tint = colors.muted
-                )
-            }
-        }
-    }
-}
-
-/** The app's accent, lightened on a dark page so it stays readable on it. */
 @Composable
 internal fun accentOn(colors: MushafColors): Color {
     val accent = MaterialTheme.colorScheme.primary
-    return if (colors.dark) lerp(accent, colors.ink, 0.6f) else accent
+    return remember(accent, colors) { accentOn(colors, accent) }
 }
+
+internal fun accentOn(colors: MushafColors, accent: Color): Color {
+    val start = if (colors.dark) lerp(accent, colors.ink, 0.6f) else accent
+    // Drawn towards the ink no further than it takes to be read.
+    return (0..10).map { lerp(start, colors.ink, it / 10f) }.firstOrNull { contrast(it, colors.bg) >= LEGIBLE } ?: colors.ink
+}
+
+internal fun contrast(a: Color, b: Color): Float {
+    val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+    return (light + 0.05f) / (dark + 0.05f)
+}
+
+/** Small text needs 4.5 on a plain ground (WCAG AA); the glass lets some of the page through. */
+private const val LEGIBLE = 5.5f
 
 private val CAPSULE_BUTTON = 44.dp
 
