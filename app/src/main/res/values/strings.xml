@@ -1283,7 +1283,8 @@
     <string name="mushaf_cd_cover">إخفاء النص للتسميع</string>
     <string name="mushaf_cd_uncover">إظهار النص</string>
     <string name="mushaf_cover_hint">اضغط على آية لإظهارها</string>
-    <string name="mushaf_cover_again">أخفِ الكل</string>
+    <string name="mushaf_cover_again">غطِّ الصفحة كلها من جديد</string>
+    <string name="mushaf_cover_anew">من جديد</string>
     <string name="mushaf_cd_hide_bars">إخفاء الأشرطة</string>
     <string name="mushaf_cd_show_bars">إظهار الأشرطة</string>
     <string name="mushaf_menu_book_view">عرض ككتاب</string>

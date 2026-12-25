@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.luminance
@@ -1136,8 +1137,9 @@ fun MushafViewerScreen(
                         onClick = onOpenReciteHistory
                     ))
                     if (anyShown) add(MushafTool(
-                        icon = Icons.Filled.VisibilityOff,
-                        label = stringResource(R.string.mushaf_tool_cover),
+                        icon = Icons.Filled.Replay,
+                        // Not named as the opposite of the next one: this begins again, that one ends the covering.
+                        label = stringResource(R.string.mushaf_cover_anew),
                         description = stringResource(R.string.mushaf_cover_again),
                         active = false,
                         onClick = { coverAgain() }
@@ -1204,14 +1206,15 @@ fun MushafViewerScreen(
                         active = false,
                         onClick = { showRevised = true }
                     ))
-                    add(MushafTool(
-                        icon = if (coverOn) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                        label = stringResource(if (coverOn) R.string.mushaf_tool_uncover else R.string.mushaf_tool_cover),
-                        description = stringResource(if (coverOn) R.string.mushaf_cd_uncover else R.string.mushaf_cd_cover),
-                        active = coverOn,
-                        onClick = { coverOn = !coverOn; coverAgain(); showHeader = false; coverBarsHidden = false }
+                    // Once the page is covered the bar above has the way to uncover it, and the microphone.
+                    if (!coverOn) add(MushafTool(
+                        icon = Icons.Filled.VisibilityOff,
+                        label = stringResource(R.string.mushaf_tool_cover),
+                        description = stringResource(R.string.mushaf_cd_cover),
+                        active = false,
+                        onClick = { coverOn = true; coverAgain(); showHeader = false; coverBarsHidden = false }
                     ))
-                    // Straight to reciting aloud, which covers the page itself; once it is covered the bar above has the microphone.
+                    // Straight to reciting aloud, which covers the page itself.
                     if (canRecite && !coverOn) {
                         add(MushafTool(
                             icon = Icons.Filled.Mic,

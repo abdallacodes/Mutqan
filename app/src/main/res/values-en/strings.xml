@@ -1139,7 +1139,8 @@
     <string name="mushaf_cd_cover">Cover the text to recite</string>
     <string name="mushaf_cd_uncover">Show the text</string>
     <string name="mushaf_cover_hint">Tap a verse to reveal it</string>
-    <string name="mushaf_cover_again">Cover all</string>
+    <string name="mushaf_cover_again">Cover the whole page again</string>
+    <string name="mushaf_cover_anew">Restart</string>
     <string name="mushaf_cd_hide_bars">Hide the bars</string>
     <string name="mushaf_cd_show_bars">Show the bars</string>
     <string name="mushaf_menu_book_view">Book view</string>
