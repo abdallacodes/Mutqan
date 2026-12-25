@@ -207,6 +207,8 @@ object Routes {
     fun juzDetail(juzId: Int)                    = "juz_detail/$juzId"
     fun similarityTest(folderId: Int?, groupId: Int?) = "similarity_test?folderId=${folderId ?: -1}&groupId=${groupId ?: -1}"
     fun mushafViewer(page: Int, ayahId: Int? = null) = "mushaf_viewer/$page" + (ayahId?.let { "?ayah=$it" } ?: "")
+    /** The Mushaf at [page], to recite the [verses] aloud. */
+    fun mushafPortion(page: Int, verses: IntRange) = "mushaf_viewer/$page?from=${verses.first}&to=${verses.last}"
     fun verseSearch(query: String)               = "$VERSE_SEARCH?q=" + Uri.encode(query)
     /** Search, to pick verses for list [listId]. */
     fun pickForList(listId: Int)                 = "$VERSE_SEARCH?list=$listId"
@@ -736,16 +738,20 @@ fun AppNavHost(
             }
 
             composable(
-                route     = "${Routes.MUSHAF_VIEWER}/{page}?ayah={ayah}",
+                route     = "${Routes.MUSHAF_VIEWER}/{page}?ayah={ayah}&from={from}&to={to}",
                 arguments = listOf(
                     navArgument("page") { type = NavType.IntType },
-                    navArgument("ayah") { type = NavType.IntType; defaultValue = 0 }
+                    navArgument("ayah") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("from") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("to") { type = NavType.IntType; defaultValue = 0 }
                 )
             ) { entry ->
                 val page = entry.arguments?.getInt("page") ?: 1
+                val from = entry.arguments?.getInt("from") ?: 0
                 MushafViewerScreen(
                     startPage   = page,
                     startAyah   = entry.arguments?.getInt("ayah") ?: 0,
+                    portion     = if (from == 0) null else from..(entry.arguments?.getInt("to") ?: from),
                     onBack      = { navController.popBackStack() },
                     onOpenSaved = { navController.navigate(Routes.SAVED) },
                     onOpenTafsir = { ayah -> navController.navigate(Routes.tafsir(ayah)) },
@@ -823,7 +829,8 @@ private fun TabPage(route: String, navController: NavHostController, homeViewMod
             onLogRevision   = { navController.navigate(Routes.REVISION_LOG) },
             onSettingsClick = onSettingsClick,
             onOpenDailySet  = { navController.navigate(Routes.quiz(QuizMode.DAILY)) },
-            onOpenVerse     = { page, ayah -> navController.openMushaf(page, ayah) }
+            onOpenVerse     = { page, ayah -> navController.openMushaf(page, ayah) },
+            onRecite        = { page, verses -> navController.navigate(Routes.mushafPortion(page, verses)) { launchSingleTop = true } }
         )
         Routes.SURAH_LIST -> SurahListScreen(
             onSurahClick       = { id -> navController.navigate(Routes.surahDetail(id)) },

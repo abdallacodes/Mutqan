@@ -481,7 +481,8 @@
     <string name="day_sat">Sat</string>
     <string name="day_sun">Sun</string>
     <string name="home_btn_open">Open</string>
-    <string name="home_btn_open_mushaf">Open in the Mushaf</string>
+    <string name="home_btn_open_mushaf">Open in Mushaf</string>
+    <string name="home_btn_recite">Recite it aloud</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="ready_list_title">Ready list</string>
@@ -1681,6 +1682,7 @@
     <string name="recite_listening">Listening…</string>
     <string name="recite_hint_listening">Start at any verse</string>
     <string name="recite_hint_go_on">Go on after the words shown</string>
+    <string name="recite_hint_from">Begin at %1$s %2$d</string>
     <string name="recite_hint_choose">Which surah? Or just start</string>
     <string name="recite_prompt">Prompt</string>
     <string name="recite_prompt_cd">Prompt me: show the next word only</string>

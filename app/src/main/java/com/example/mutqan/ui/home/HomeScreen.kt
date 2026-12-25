@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -68,6 +69,7 @@ import com.example.mutqan.domain.PlanItem
 import com.example.mutqan.domain.PlanOrder
 import com.example.mutqan.domain.PlanTier
 import com.example.mutqan.domain.PlanUnit
+import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.RecallOutcome
 import com.example.mutqan.ui.update.rememberUpdateOffer
 import com.example.mutqan.ui.components.Hairline
@@ -115,6 +117,11 @@ fun PlanItem.label(): String = when (unit) {
         else stringResource(R.string.plan_item_page, number)
     PlanUnit.SURAH -> SurahData.nameOf(number)
 }
+
+/** Recites a portion aloud. */
+@Composable
+internal fun ReciteButton(onClick: () -> Unit, modifier: Modifier = Modifier) =
+    TonalButton(text = stringResource(R.string.home_btn_recite), onClick = onClick, modifier = modifier, icon = Icons.Filled.Mic)
 
 /**
  * Why a portion is due, for a plan by strength: what it holds ("weak", or "3 weak pages" in a mixed stretch) and when it
@@ -167,6 +174,8 @@ fun HomeScreen(
     onOpenDailySet: () -> Unit = {},
     /** Opens the Mushaf on a verse, lit. */
     onOpenVerse: (page: Int, ayahId: Int) -> Unit = { page, _ -> onOpenMushaf(page) },
+    /** Opens the Mushaf at a page to recite these verses aloud. */
+    onRecite: (page: Int, verses: IntRange) -> Unit = { page, _ -> onOpenMushaf(page) },
     viewModel: HomeViewModel = viewModel(factory = HomeViewModelFactory(LocalContext.current))
 ) {
     val context = LocalContext.current
@@ -184,6 +193,11 @@ fun HomeScreen(
     // A new version is offered on this screen in the direct (GitHub) build; the Google Play build never has one.
     val updateOffer = rememberUpdateOffer()
 
+    // On a phone that can listen a portion is also recited aloud, straight from here.
+    val canRecite = remember(context) { ReciteEngine.isSupported(context) }
+    fun recite(item: PlanItem) {
+        scope.launch { viewModel.versesOf(item)?.let { onRecite(item.startPage, it) } }
+    }
     val sessionToday = state.today
     if (sessionOpen && sessionToday != null) {
         ReviewSession(
@@ -191,6 +205,7 @@ fun HomeScreen(
             doneCount = sessionToday.done.size,
             onLog = { item, outcome, tags -> viewModel.log(item, outcome, tags) },
             onOpenMushaf = onOpenMushaf,
+            onRecite = if (canRecite) ::recite else null,
             onClose = { sessionOpen = false }
         )
     }
@@ -363,12 +378,14 @@ fun HomeScreen(
                     if (first != null) {
                         item {
                             Column {
+                                val several = today.due.size > 1
+                                if (canRecite && several) ReciteButton(onClick = { recite(first) }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    if (today.due.size > 1) TonalButton(
+                                    if (several) TonalButton(
                                         text = stringResource(R.string.home_btn_revised),
                                         onClick = { logging = first },
                                         modifier = Modifier.weight(1f)
-                                    )
+                                    ) else if (canRecite) ReciteButton(onClick = { recite(first) }, Modifier.weight(1f))
                                     TonalButton(
                                         text = stringResource(R.string.home_btn_open_mushaf),
                                         onClick = { onOpenMushaf(first.startPage) },

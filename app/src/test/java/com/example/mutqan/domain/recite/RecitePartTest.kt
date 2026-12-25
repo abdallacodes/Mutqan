@@ -71,6 +71,20 @@ class RecitePartTest {
     }
 
     @Test
+    fun `a portion is over with its last word, and not when the reader is led away from it`() {
+        val part = RecitePart.of(1..2, ids)
+        assertEquals(RecitePart(IntRange.EMPTY, 1, 6), part)
+        val first = ReciteTake(ids).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 1, 3)))
+        assertFalse(part.isOver(first, ids, 5000))
+        val last = first.hear(Heard.Place(WordAt(1, 2, 1), WordAt(1, 2, 2)))
+        assertFalse("the word is not finished", part.isOver(last, ids, 0))
+        assertTrue(part.isOver(last.hear(time(600, quietMs = 600)), ids, 600))
+        val away = first.hear(place(3, 1, 5)).hear(place(4, 1, 4))
+        assertEquals("they went on elsewhere", 17, away.went)
+        assertFalse(part.isOver(away, ids, 0))
+    }
+
+    @Test
     fun `at the end a gap just seen is tinted, and a word never come to is not`() {
         val gap = ReciteTake(ids).hear(place(1, 1)).hear(place(1, 3)).hear(place(1, 3, 4))
         assertTrue(gap.review.isEmpty())

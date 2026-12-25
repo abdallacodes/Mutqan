@@ -105,6 +105,8 @@ data class ReciteUiState(
     val hearing: Hearing = Hearing.FINE,
     /** A passage recited on its own; null while the reader goes on for as long as they like. */
     val part: RecitePart? = null,
+    /** The verse [part] begins with, when no words before it are shown to go on from; 0 otherwise. */
+    val from: Int = 0,
     /** How the recitation went, once it has ended; it stays while one of its places is recited again. */
     val end: ReciteEnd? = null,
     /** [end] is to be shown now. */
@@ -115,6 +117,15 @@ data class ReciteUiState(
 
     /** A word has been heard; of a passage, one after those that were shown. */
     val begun: Boolean get() = take != null && take.at > (part?.cue?.last ?: 0)
+
+    /** The word to mark as the place reached; until [part] is begun, its first. */
+    val hereWord: Int
+        get() = when {
+            !listening -> 0
+            from != 0 && !begun -> part?.from ?: 0
+            covered -> take?.at ?: 0
+            else -> take?.saying ?: 0
+        }
 
     /**
      * The words shown: those heard, unless the page stays [covered], those the reader is to go on from, and those they asked for.
@@ -191,14 +202,22 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         var lastWordAt = began
     }
 
-    /** Listens from the first of the [pages] in view on, for as long as the reader goes on. */
-    fun start(pages: List<Int>, manner: Manner) = begin(
+    /**
+     * Listens from the first of the [pages] in view on, for as long as the reader goes on. Where those have verses of
+     * [portion], a portion of the day, it begins with the first of these, and ends by itself after the portion's last.
+     */
+    fun start(pages: List<Int>, manner: Manner, portion: IntRange? = null) = begin(
         manner,
         ReciteUiState(covered = manner.covered),
         what = { ids ->
             val verses = pages.flatMap { quran.ayahsOnPage(it) }
-            val begins = verses.groupBy({ it.surah }, { it.ayah }).mapValues { it.value.min() }
-            verses.firstOrNull()?.let { first ->
+            val due = verses.firstOrNull { portion != null && it.id in portion }
+            if (portion != null && due != null) {
+                val part = RecitePart.of(due.id..portion.last, ids)
+                _state.update { it.copy(part = part, from = due.id) }
+                Listening(ids, pages.first(), due, part = part)
+            } else verses.firstOrNull()?.let { first ->
+                val begins = verses.groupBy({ it.surah }, { it.ayah }).mapValues { it.value.min() }
                 if (begins.size > 1) _state.update { it.copy(surahs = begins.keys.toList(), expected = first.surah) }
                 Listening(ids, pages.first(), first, begins)
             }
@@ -208,7 +227,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         },
         then = { (kept, end) ->
             this@ReciteViewModel.kept = kept
-            copy(take = end.take, end = end.takeIf { it.take.wordsRead > 0 }, ended = end.take.wordsRead > 0)
+            copy(take = end.take, part = null, from = 0, end = end.takeIf { it.take.wordsRead > 0 }, ended = end.take.wordsRead > 0)
         }
     )
 
@@ -225,7 +244,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 val first = quran.ayahById(ids.ayahOf(if (part.cue.isEmpty()) part.from else part.cue.first))
                 if (seen == null || first == null) null
                 else Listening(ids, seen.page, first, part = part).also { new ->
-                    _state.update { it.copy(part = part, page = seen.page, take = new.take) }
+                    _state.update { it.copy(part = part, from = if (part.cue.isEmpty()) first.id else 0, page = seen.page, take = new.take) }
                 }
             },
             keep = { heard ->
@@ -236,7 +255,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                     else -> place
                 }
             },
-            then = { now -> copy(take = end.take, part = null, left = null, end = end.with(now), ended = true) }
+            then = { now -> copy(take = end.take, part = null, from = 0, left = null, end = end.with(now), ended = true) }
         )
     }
 
@@ -323,10 +342,12 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         // Tinted only for the last moments: not kept, but the reader is asked.
         val passing = heard.take.ended().review.filter { r -> r.certainty == Certainty.PASSING && places.none { it.item.touches(r) } }
         val said = heard.log::saidFromMemory
+        // Of a portion only its own words count: a surah may begin in the middle of its first page.
+        val asked = heard.part?.let { it.from..it.to } ?: 0..Int.MAX_VALUE
         return ReciteEnd(
             take = heard.take.ended(),
             places = (places + passing.map { NotedPlace(it, putRight = false) }).sortedBy { it.item.firstWordId }.map(::EndPlace),
-            pages = heard.lastOn.keys.filter { page -> ReciteOutcome.isRecited(quran.page(page).lines.flatMap { it.wordIds }, said) }.sorted(),
+            pages = heard.lastOn.keys.filter { page -> ReciteOutcome.isRecited(quran.page(page).lines.flatMap { it.wordIds }.filter { it in asked }, said) }.sorted(),
             helped = heard.log.isHelped
         )
     }

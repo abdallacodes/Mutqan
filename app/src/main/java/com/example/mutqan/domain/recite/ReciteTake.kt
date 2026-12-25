@@ -30,6 +30,8 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
         return (firstWord[ayah] + at.word - 1).coerceAtMost(lastOf(ayah))
     }
 
+    fun firstOf(ayahId: Int): Int = firstWord[ayahId]
+
     /** The last word of verse [ayahId] that is read; its number marker comes after it. */
     fun lastOf(ayahId: Int): Int = firstWord[ayahId + 1] - 2
 

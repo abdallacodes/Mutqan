@@ -21,6 +21,7 @@ import com.example.mutqan.domain.PassageStates
 import com.example.mutqan.domain.PlanTier
 import com.example.mutqan.domain.PlanOrder
 import com.example.mutqan.domain.PlanItem
+import com.example.mutqan.domain.PlanUnit
 import com.example.mutqan.domain.RecallOutcome
 import com.example.mutqan.domain.RevisionPlan
 import com.example.mutqan.domain.RevisionPlanner
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -297,6 +299,19 @@ class HomeViewModel(
     private fun describe(p: SavedPassage): WeakSuggestion? {
         val first = quran.ayahById(p.startAyahId) ?: return null
         return WeakSuggestion(p, first.surah, first.ayah, first.firstPage, first.id)
+    }
+
+    /** The verses of [item]: of a juz or a surah its own, which may begin or end within a page, and otherwise all on its pages. */
+    suspend fun versesOf(item: PlanItem): IntRange? = withContext(Dispatchers.IO) {
+        when (item.unit) {
+            PlanUnit.SURAH -> quran.ayahsOfSurah(item.number).let { it.first().id..it.last().id }
+            PlanUnit.PAGE -> quran.ayahIdRangeOfPages(item.startPage, item.endPage)
+            PlanUnit.JUZ -> {
+                val juz = quran.ayahIdRangeOfJuz(item.number)
+                val pages = quran.ayahIdRangeOfPages(item.startPage, item.endPage)
+                if (juz == null || pages == null) null else maxOf(juz.first, pages.first)..minOf(juz.last, pages.last)
+            }
+        }
     }
 
     /** Records that [item] was revised now, which moves it from "due" to "done". */

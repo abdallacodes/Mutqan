@@ -71,6 +71,8 @@ fun ReviewSession(
     doneCount: Int,
     onLog: (PlanItem, RecallOutcome, Set<MistakeTag>) -> Unit,
     onOpenMushaf: (Int) -> Unit,
+    /** To recite a portion aloud; null on a phone that cannot listen. */
+    onRecite: ((PlanItem) -> Unit)?,
     onClose: () -> Unit
 ) {
     var skipped by rememberSaveable { mutableStateOf(emptyList<Int>()) }
@@ -147,11 +149,14 @@ fun ReviewSession(
                             Text(it, style = MaterialTheme.typography.labelLarge, color = FolioTheme.colors.heroAccent)
                         }
                     }
-                    PaperOutlinedButton(
-                        text = stringResource(R.string.home_btn_open_mushaf),
-                        onClick = { onOpenMushaf(current.startPage) },
-                        modifier = Modifier.fillMaxWidth().padding(top = 20.dp)
-                    )
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (onRecite != null) ReciteButton(onClick = { onRecite(current) }, Modifier.weight(1f))
+                        PaperOutlinedButton(
+                            text = stringResource(R.string.home_btn_open_mushaf),
+                            onClick = { onOpenMushaf(current.startPage) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     Text(
                         text = stringResource(R.string.session_how_did_it_go),

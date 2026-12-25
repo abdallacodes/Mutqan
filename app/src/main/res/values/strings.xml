@@ -506,6 +506,7 @@
     <string name="day_sun">الأحد</string>
     <string name="home_btn_open">افتح</string>
     <string name="home_btn_open_mushaf">افتح في المصحف</string>
+    <string name="home_btn_recite">سمِّعها بصوتك</string>
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="ready_list_title">القائمة الجاهزة</string>
@@ -1939,6 +1940,7 @@
     <string name="recite_listening">جارٍ الاستماع…</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
     <string name="recite_hint_go_on">أكمل بعد الكلمات الظاهرة</string>
+    <string name="recite_hint_from">ابدأ من %1$s %2$d</string>
     <string name="recite_hint_choose">ابدأ من أي آية، أو اختر السورة</string>
     <string name="recite_prompt">لقّنّي</string>
     <string name="recite_prompt_cd">لقّنّي: أظهر الكلمة التالية وحدها</string>
