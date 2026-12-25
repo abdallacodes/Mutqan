@@ -347,6 +347,60 @@ class ReciteTakeTest {
         assertEquals("from within a verse it takes two words", 0, back.hear(place(2, 2, 2)).at)
     }
 
+    /** «صدق الله العظيم» as the listener takes it, where it expects verse 2:2. */
+    private val closing = doubt(WordAt(2, 2, 1), ReviewKind.EXTRA, sure = false, id = "c").copy(closing = true)
+
+    @Test
+    fun `closing words after a verse are no wrong start of the next`() {
+        val closed = take(place(2, 1, 1, 4), time(100, 100), closing)
+        val later = closed.hear(time(20_000, 9_000)).hear(doubt(WordAt(2, 2, 1), ReviewKind.MISSED, id = "b"))
+        assertTrue(later.review.isEmpty())
+        assertEquals(setOf(8, 9, 10, 11, 12), later.read)
+        assertTrue("the listener speaks of it again", later.hear(closing.copy(sure = true)).hear(time(40_000)).review.isEmpty())
+    }
+
+    @Test
+    fun `what the listener made of closing words was not recited`() {
+        val stretched = Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 1), off = 0.02)
+        val marked = take(place(2, 1, 1, 4), stretched, place(1, 2, 2), time(1000), time(1700))
+        assertEquals(listOf(14), marked.review.map { it.firstWordId })
+        val closed = marked.hear(closing)
+        assertTrue(closed.review.isEmpty())
+        assertEquals(setOf(8, 9, 10, 11, 12), closed.shown)
+        assertEquals("nor when it says so again", closed.read, closed.hear(stretched).hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 2), off = 0.25)).read)
+    }
+
+    @Test
+    fun `who goes on after closing words is followed again`() {
+        val closed = take(place(2, 1, 1, 4), closing)
+        val on = closed.hear(place(2, 2, 1)).hear(place(2, 2, 1, 3))
+        assertEquals((8..16).toSet(), on.read)
+        assertEquals(listOf(17), on.hear(place(1, 2, 2)).hear(time(1000)).hear(time(4000)).review.map { it.firstWordId })
+        assertEquals("elsewhere", (1..12).toSet(), closed.hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))).read)
+    }
+
+    @Test
+    fun `in the middle of a verse the closing words are a word like others`() {
+        val t = take(place(2, 3, 1, 4), closing.copy(at = WordAt(2, 3, 5), kind = ReviewKind.OTHER, sure = true))
+        assertEquals(listOf(21), t.review.map { it.firstWordId })
+        assertTrue("after the last verse of all there is none", take(place(2, 4, 1, 4), closing).review.isEmpty())
+    }
+
+    @Test
+    fun `the closing words are known by their sounds, unless they were due`() {
+        fun heard(heard: String?, due: String? = null, errorClass: String = "wrong_word", state: String = "suspected") =
+            Heard.Doubt.of("a", WordAt(2, 2, 1), errorClass, state, isDue = false, due, heard)
+        val sadaqa = "\u0635a\u062Fa\u0642a\u0644a\u0647u"
+        assertTrue(heard(sadaqa)!!.closing)
+        assertTrue("its first sounds alone", heard("\u0635a\u062Fa")!!.closing)
+        assertFalse("a verse of these words", heard(sadaqa, due = "\u0635a\u062Fa\u0642a")!!.closing)
+        assertFalse(heard("\u0645u\u0621\u0635a\u062Fa\u0647")!!.closing)
+        assertFalse(heard(null)!!.closing)
+        assertEquals(null, heard(sadaqa, errorClass = "vowel_other"))
+        assertTrue(heard(null, state = "confirmed")!!.sure)
+        assertTrue(heard(null, state = "uncertain")!!.over)
+    }
+
     private fun sound(loud: Float) = FloatArray(1600) { if (it % 2 == 0) loud else -loud }
 
     /** How long the voice has been silent after each tenth of a second of [loud]. */

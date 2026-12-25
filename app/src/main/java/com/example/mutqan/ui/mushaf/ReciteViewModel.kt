@@ -14,7 +14,6 @@ import com.example.mutqan.domain.recite.ReciteLog
 import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
 import com.example.mutqan.domain.recite.ReviewItem
-import com.example.mutqan.domain.recite.ReviewKind
 import com.example.mutqan.domain.recite.VoiceMeter
 import com.example.mutqan.domain.recite.WordAt
 import com.example.mutqan.domain.recite.WordIds
@@ -242,8 +241,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         // Followed step by step: a mark can come and go within one piece of sound.
         val take = told.fold(before) { t, h -> t.hear(h).also { if (it !== t) of.log.follow(it) } }
         if (take === before) return before
-        // The same place may be told of in other words a moment later (its gap grows, the listener says more): that is not news.
-        val new = take.review.lastOrNull { item -> before.review.none { it.touches(item) } }
+        val new = take.newsSince(before)
         val page = if (take.at == before.at) null
         else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
         if (page != null) of.lastOn[page] = take.at
@@ -273,15 +271,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         is TilawaEvent.Position -> event.observed.firstOrNull()?.takeIf { event.state == "locked" }?.let {
             Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at), off = it.per)
         }
-        is TilawaEvent.Checker -> when (event.errorClass) {
-            "omitted_word", "skipped_passage" -> ReviewKind.MISSED
-            "wrong_word" -> ReviewKind.OTHER
-            "added_word" -> ReviewKind.EXTRA
-            else -> null
-        }?.let { kind ->
-            val sure = event.state == "confirmed" || event.due
-            Heard.Doubt("$part/${event.id}", kind, at(event.location), sure, over = !sure && event.state != "suspected")
-        }
+        is TilawaEvent.Checker -> Heard.Doubt.of(
+            "$part/${event.id}", at(event.location), event.errorClass, event.state, event.due, due = event.expected, heard = event.observed
+        )
         else -> null
     }
 

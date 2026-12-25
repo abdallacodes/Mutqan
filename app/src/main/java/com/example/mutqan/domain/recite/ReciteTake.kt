@@ -33,6 +33,10 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
     /** The last word of verse [ayahId] that is read; its number marker comes after it. */
     fun lastOf(ayahId: Int): Int = firstWord[ayahId + 1] - 2
 
+    /** The words of the verse that comes after [wordId]'s, without its number; none after the last of all. */
+    fun nextVerse(wordId: Int): IntRange =
+        (ayahOf(wordId) + 1).let { if (it < firstWord.size - 1) firstWord[it]..lastOf(it) else IntRange.EMPTY }
+
     fun ayahOf(wordId: Int): Int {
         val i = firstWord.binarySearch(wordId, 1, firstWord.size)
         return if (i >= 0) i else -i - 2
@@ -92,9 +96,45 @@ sealed interface Heard {
 
     /**
      * A possible mistake at [at]. It counts once [sure]; [over] says it was none (the reader put it right, or it could not
-     * be judged). [id] is the same each time it is spoken of.
+     * be judged). [id] is the same each time it is spoken of. [closing]: what was heard there is «صدق الله العظيم».
      */
-    data class Doubt(val id: String, val kind: ReviewKind, val at: WordAt, val sure: Boolean, val over: Boolean) : Heard
+    data class Doubt(
+        val id: String,
+        val kind: ReviewKind,
+        val at: WordAt,
+        val sure: Boolean,
+        val over: Boolean,
+        val closing: Boolean = false
+    ) : Heard {
+        companion object {
+            /**
+             * What the listener's checker reports, in its own words; null for what the page does not speak of (vowels, letters,
+             * tajweed). [due] and [heard] are the sounds it expected and those it got.
+             */
+            fun of(id: String, at: WordAt, errorClass: String, state: String, isDue: Boolean, due: String?, heard: String?): Doubt? {
+                val kind = when (errorClass) {
+                    "omitted_word", "skipped_passage" -> ReviewKind.MISSED
+                    "wrong_word" -> ReviewKind.OTHER
+                    "added_word" -> ReviewKind.EXTRA
+                    else -> return null
+                }
+                val sure = state == "confirmed" || isDue
+                val closing = heard != null && isClosing(heard, due.orEmpty())
+                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing)
+            }
+
+            /** Some verses have these words themselves. */
+            private fun isClosing(heard: String, due: String): Boolean =
+                (heard.startsWith(SADA) || SADAQA_ALLAH.any { it in heard }) && SADA !in due
+
+            /**
+             * «صدق الله العظيم» as the listener writes its sounds. How it begins, `sada`, and parts of it, `adaq` and `daqal`
+             * (that ل is a heavy one, but in an ordinary speaking voice it may not be heard as one).
+             */
+            private const val SADA = "\u0635a\u062Fa"
+            private val SADAQA_ALLAH = listOf("a\u062Fa\u0642", "\u062Fa\u0642a\u0644", "\u062Fa\u0642a\u026B")
+        }
+    }
 
     /** So much has been listened to since the start, the reader's voice was in [voicedMs] of it, and has been silent for [quietMs]. */
     data class Time(val ms: Long, val voicedMs: Long, val quietMs: Long = 0) : Heard
@@ -117,6 +157,9 @@ sealed interface Heard {
  * The listener is sure of a mistake only once the reader has gone on past it. A reader who stops at a wrong word, or says
  * others, would be told nothing; so the word due is marked once something else has been heard for a moment ([Slip]), and the
  * mark goes when that word is said.
+ *
+ * Many end with «صدق الله العظيم», wherever they stop. To the listener that is a wrong start of the next verse, which the
+ * reader never began: it leaves no mark there.
  */
 class ReciteTake private constructor(private val ids: WordIds, private val now: Now) {
 
@@ -142,7 +185,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         /** Not null just after going back; what had been said there before; and the listener's doubts that came of going back. */
         val rest: Rest? = null,
         val done: IntRange = IntRange.EMPTY,
-        val past: Set<String> = emptySet()
+        val past: Set<String> = emptySet(),
+        /** The last word of the verse after which the reader closed with «صدق الله العظيم», 0 when they have not. */
+        val closed: Int = 0
     )
 
     /**
@@ -201,6 +246,12 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         }
     }
 
+    /**
+     * The latest of [review] that was not there [before]. The same place may be told of in other words a moment later (its
+     * gap grows, the listener says more): that is not news.
+     */
+    fun newsSince(before: ReciteTake): ReviewItem? = review.lastOrNull { item -> before.review.none { it.touches(item) } }
+
     /** The words of [review], for marking them on the page. */
     val reviewWords: Set<Int> by lazy { review.flatMapTo(HashSet()) { it.firstWordId..it.lastWordId } }
 
@@ -233,6 +284,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val start = ids.of(place.from)
         val to = ids.of(place.to)
         if (start == 0 || to < start) return this
+        if (now.closed != 0) return if (goesOn(to, place.off)) with(now.copy(closed = 0)).reach(place) else this
         if (now.rest != null) {
             val goesOn = if (at == 0) start !in read && ids.before(start) !in read else start in now.stretch..ids.after(at)
             if (!goesOn) return this
@@ -295,6 +347,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     private fun doubt(d: Heard.Doubt): ReciteTake {
         if (d.id in now.past) return this
+        if (now.closed != 0) return with(now.copy(past = now.past + d.id))
+        if (d.closing) closed(d.id)?.let { return it }
         val word = ids.of(d.at)
         // The listener begins anew at the verse gone back to, and misses there what had been said before.
         val saidBefore = d.kind == ReviewKind.MISSED && word in now.done
@@ -312,6 +366,32 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
                 slip = if (at != 0 && word == ids.after(at)) slipped(d.id) else now.slip
             )
         )
+    }
+
+    /** The reader has ended after a verse: what the listener made of their closing words in the next one was not recited. */
+    private fun closed(doubt: String): ReciteTake? {
+        if (at == 0) return null
+        // The last word of the verse finished: the listener may have gone on to the first words of the next one already.
+        val last = if (at == ids.lastOf(ids.ayahOf(at))) at
+        else generateSequence(at) { ids.before(it) }.take(OPENING).firstOrNull { ids.isFirst(it) }?.let { ids.before(it) }?.takeIf { it in read }
+            // In the middle of a verse nobody closes: it is a word like others.
+            ?: return null
+        val next = ids.nextVerse(last)
+        // That one may have been recited before.
+        val kept = if (at != last && ids.after(at) !in read) read - (next.first..at).toSet() else read
+        return with(
+            now.copy(
+                read = kept, doubts = now.doubts.filterValues { it.word !in next || it.word in kept }, at = last,
+                held = null, strayed = false, fit = null, slip = null, place = null, voice = null,
+                saying = 0, sayingSince = null, past = now.past + doubt, closed = last
+            )
+        )
+    }
+
+    /** After closing, the listener stretches the verse before over the first words of the next. To go on is to pass those, or to be elsewhere. */
+    private fun goesOn(to: Int, off: Double): Boolean {
+        val next = ids.nextVerse(now.closed)
+        return to != now.closed && (to !in next || to - next.first >= OPENING || to == next.last && off <= CLEAR)
     }
 
     /** Something else is heard than the word due. After a surah's last word nothing is due: there the reader may say what they like. */
@@ -346,7 +426,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** The same take for as long as nothing shows, since this comes with every piece of sound. */
     private fun passed(time: Heard.Time): ReciteTake {
-        if (at == 0 || now.rest != null || now.slip?.shown == true) return this
+        if (at == 0 || now.rest != null || now.closed != 0 || now.slip?.shown == true) return this
         val slip = now.slip
         val voice = now.voice
         if (voice == null || slip != null && slip.since == null) {
@@ -396,5 +476,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val PAUSE_MS = 500L
         /** The longest word measured, by a slow reciter, went on for 5.1 seconds after it was named. */
         const val LONGEST_MS = 6_000L
+        /** So many of a verse's first words can be heard in what is no part of it. */
+        const val OPENING = 3
     }
 }
