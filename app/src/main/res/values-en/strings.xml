@@ -1647,7 +1647,7 @@
     <string name="recite_title">Recite aloud</string>
     <string name="recite_what">Recite aloud from memory: each word appears on the page once you have said it, and what may need another look is marked.</string>
     <string name="recite_private">It all works on your device: your voice is not kept and not sent anywhere.</string>
-    <string name="recite_limits">It can mishear, and it does not replace reciting to a teacher.</string>
+    <string name="recite_limits">It follows the words, not the vowels or the rules of tajweed. It can mishear, and it does not replace reciting to a teacher.</string>
     <string name="recite_download_once">Downloaded once, then it works offline.</string>
     <string name="recite_mode_show">Words appear</string>
     <string name="recite_mode_show_hint">Each word is uncovered once you have finished it</string>
@@ -1686,6 +1686,7 @@
     <string name="recite_review_title">Look at these again</string>
     <string name="recite_review_none">Nothing noticed to review</string>
     <string name="recite_review_note">It can mishear, so check with the Mushaf.</string>
+    <string name="recite_none_note">It follows the words, not the vowels or the rules of tajweed, and it can mishear.</string>
     <string name="recite_put_right">put right at once</string>
     <string name="recite_kind_missed">Not heard</string>
     <string name="recite_kind_other">Another word may have been read</string>

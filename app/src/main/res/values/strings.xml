@@ -1901,7 +1901,7 @@
     <string name="recite_title">التسميع بالصوت</string>
     <string name="recite_what">سمِّع من حفظك بصوتك، فتظهر كل كلمة على الصفحة بعد أن تقرأها، ويُعلَّم ما قد يحتاج إلى مراجعة.</string>
     <string name="recite_private">يعمل كله على جهازك: لا يُحفظ صوتك ولا يُرسل إلى أي مكان.</string>
-    <string name="recite_limits">قد يخطئ في السماع، ولا يغني عن التسميع على شيخ.</string>
+    <string name="recite_limits">يتابع الكلمات، لا الحركات ولا أحكام التجويد. وقد يخطئ في السماع، ولا يغني عن التسميع على شيخ.</string>
     <string name="recite_download_once">يُنزَّل مرة واحدة، ثم يعمل دون إنترنت.</string>
     <string name="recite_mode_show">تظهر الكلمات</string>
     <string name="recite_mode_show_hint">تنكشف كل كلمة بعد أن تتمّ قراءتها</string>
@@ -1940,6 +1940,7 @@
     <string name="recite_review_title">راجع هذه المواضع</string>
     <string name="recite_review_none">لم يُلحظ ما يحتاج إلى مراجعة</string>
     <string name="recite_review_note">قد يخطئ السماع، فتأكد من المصحف.</string>
+    <string name="recite_none_note">يتابع الكلمات، لا الحركات ولا أحكام التجويد، وقد يخطئ في السماع.</string>
     <string name="recite_put_right">صحّحتَه في الحال</string>
     <string name="recite_kind_missed">لم يُسمع</string>
     <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>

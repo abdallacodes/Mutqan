@@ -107,6 +107,7 @@ internal fun ReciteSheet(
                     SignalSwitch(stringResource(R.string.recite_buzz), stringResource(R.string.recite_buzz_hint), buzz, onBuzz)
                     SignalSwitch(stringResource(R.string.recite_knock), stringResource(R.string.recite_knock_hint), knock, onKnock)
                 }
+                Fact(Icons.Filled.Info, stringResource(R.string.recite_limits))
             } else {
                 Text(
                     text = stringResource(R.string.recite_what),
@@ -216,8 +217,10 @@ internal fun ReciteReviewSheet(
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onBackground
                 )
+                // «Nothing noticed» must not be taken for more than it says.
+                val note = stringResource(if (places.isEmpty()) R.string.recite_none_note else R.string.recite_review_note)
                 Text(
-                    text = pluralStringResource(R.plurals.recite_heard, wordsRead, wordsRead) + " " + stringResource(R.string.recite_review_note),
+                    text = pluralStringResource(R.plurals.recite_heard, wordsRead, wordsRead) + " " + note,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
