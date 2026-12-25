@@ -228,6 +228,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     /** How many times the reader went on elsewhere: not the next word, nor a little ahead of it. */
     val moves: Int get() = now.moves
 
+    /** The reader has said «صدق الله العظيم» and not gone on since. */
+    val closed: Boolean get() = now.closed != 0
+
     /** What to look at again, in the order of the Mushaf. */
     val review: List<ReviewItem> by lazy {
         buildList {

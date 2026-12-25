@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mutqan.domain.recite.Heard
+import com.example.mutqan.domain.recite.Hearing
+import com.example.mutqan.domain.recite.HearingWatch
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.NotedPlace
@@ -52,6 +54,8 @@ data class ReciteUiState(
     val left: Place? = null,
     /** The latest thing to look at again, told as the recitation goes on. */
     val latest: ReviewItem? = null,
+    /** While it listens: whether the reader is heard, and followed. */
+    val hearing: Hearing = Hearing.FINE,
     /** Once it has ended: every place that was marked, also those put right on the way. */
     val places: List<NotedPlace> = emptyList(),
     /** The recitation has ended and there is something to say about it. */
@@ -71,6 +75,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     private val recitations = RecitationsRepository.create(app)
     private val _state = MutableStateFlow(ReciteUiState())
     val state = _state.asStateFlow()
+    private val _level = MutableStateFlow(0f)
+    /** How loud the reader is, 0 to 1, ten times a second. Apart from [state], so that the page is not drawn again with it. */
+    val level = _level.asStateFlow()
     private var job: Job? = null
     private var listening: Listening? = null
     @Volatile private var on = false
@@ -101,6 +108,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         on = true
         backTo = 0
         buzzes = buzz
+        _level.value = 0f
         val mine = ++run
         _state.value = ReciteUiState(phase = RecitePhase.STARTING, covered = covered)
         job = viewModelScope.launch {
@@ -121,9 +129,10 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 if (mine == run) {
                     on = false
                     listening = null
+                    _level.value = 0f
                     _state.update {
                         it.copy(
-                            phase = RecitePhase.OFF, take = it.take?.ended(), latest = null, stopped = stopped,
+                            phase = RecitePhase.OFF, take = it.take?.ended(), latest = null, hearing = Hearing.FINE, stopped = stopped,
                             places = heard?.log?.places().orEmpty(), ended = (it.take?.wordsRead ?: 0) > 0
                         )
                     }
@@ -180,6 +189,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(phase = RecitePhase.LISTENING, take = take) }
                 val recent = ArrayDeque<FloatArray>()
                 val voice = VoiceMeter()
+                val watch = HearingWatch()
                 of.lastWordAt = SystemClock.elapsedRealtime()
                 for (pcm in sound) {
                     val back = backTo
@@ -205,7 +215,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                     recent.addLast(pcm)
                     if (recent.size > KEPT_PIECES) recent.removeFirst()
                     val before = take.at
-                    take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + voice.hear(pcm))
+                    val time = voice.hear(pcm)
+                    take = heard(of, take, session.pushAudio(pcm, ReciteSound.RATE).mapNotNull { heardOf(it, part) } + time)
                     // Into the next surah: a listening of its own, given the last moments so its first words are not lost.
                     val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
                     if (here != 0 && here != session.passage?.surah) {
@@ -218,6 +229,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                             take = heard(of, take, session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) })
                         }
                     }
+                    _level.value = voice.level
+                    val hearing = if (take.closed) Hearing.FINE else watch.hear(time.ms, voice.spokenMs, take.at)
+                    if (hearing != _state.value.hearing) _state.update { it.copy(hearing = hearing) }
                     if (take.at != before) of.lastWordAt = SystemClock.elapsedRealtime()
                     else if (on && SystemClock.elapsedRealtime() - of.lastWordAt > QUIET_MS) {
                         stopped = ReciteStop.QUIET

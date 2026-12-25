@@ -1926,6 +1926,8 @@
     <string name="recite_preparing">جارٍ التحضير…</string>
     <string name="recite_listening">جارٍ الاستماع…</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
+    <string name="recite_no_voice">لا يُسمع صوت. قرّب الجهاز منك.</string>
+    <string name="recite_no_place">صوتك مسموع، ولم يُعرف الموضع بعد. أعد الآية من أولها.</string>
     <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
     <string name="recite_tap_to_cover">اضغط عليها لتغطيتها</string>
     <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>

@@ -1,5 +1,9 @@
 package com.example.mutqan.ui.mushaf
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -30,11 +34,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
@@ -52,6 +61,7 @@ import com.example.mutqan.R
 import com.example.mutqan.ui.components.FrostedPanel
 import com.example.mutqan.ui.components.GlassBackdrop
 import com.example.mutqan.ui.components.GlassLook
+import kotlinx.coroutines.flow.StateFlow
 
 /** One of the tools in the capsule at the bottom of the page: a word under an icon, and what a screen reader says. */
 internal class MushafTool(
@@ -346,9 +356,9 @@ private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean,
 /**
  * While the text is covered, a glass pill over the bottom of the page. One filled button leads it: to recite aloud, and
  * while the page listens, to end that ([onRecite] is null on a phone that cannot). Beside it are the [tools], or while it
- * listens one line, [status], with a dot of the marks' colour when it speaks of a [marked] place. [close] ends the covering
- * and is always in the same place; the last button only tucks the bar away. [compact] is for a screen held sideways: lower,
- * and only as wide as it needs.
+ * listens one line, [status], with a dot of the marks' colour when it speaks of a [marked] place, and before it a sign that
+ * moves with the [voice]. [close] ends the covering and is always in the same place; the last button only tucks the bar
+ * away. [compact] is for a screen held sideways: lower, and only as wide as it needs.
  */
 @Composable
 internal fun MushafCoverBar(
@@ -362,7 +372,8 @@ internal fun MushafCoverBar(
     onRecite: (() -> Unit)? = null,
     recite: RecitePhase = RecitePhase.OFF,
     status: String = "",
-    marked: Color? = null
+    marked: Color? = null,
+    voice: StateFlow<Float>? = null
 ) {
     val listening = recite != RecitePhase.OFF
     val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 32.dp)
@@ -407,6 +418,7 @@ internal fun MushafCoverBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (voice != null && recite == RecitePhase.LISTENING) VoiceSign(voice, accentOn(colors))
                     if (marked != null) Box(Modifier.size(10.dp).background(marked.copy(alpha = 1f), CircleShape))
                     Text(
                         text = status,
@@ -430,6 +442,31 @@ internal fun MushafCoverBar(
         }
     }
 }
+
+/**
+ * Three small bars that rise with the reader's voice and rest as dots when it is silent: the page hears them. The voice's
+ * [level], 0 to 1, comes ten times a second, so it is read here and nothing around the sign is drawn again with it.
+ */
+@Composable
+private fun VoiceSign(level: StateFlow<Float>, color: Color) {
+    val now by level.collectAsState()
+    val height = animateFloatAsState(now, tween(VOICE_MS, easing = LinearEasing), label = "voice")
+    Canvas(Modifier.size(width = 15.dp, height = 18.dp)) {
+        val bar = 3.dp.toPx()
+        VOICE_BARS.forEachIndexed { i, share ->
+            val tall = bar + (size.height - bar) * share * height.value
+            drawRoundRect(
+                color = color,
+                topLeft = Offset((size.width - bar) / (VOICE_BARS.size - 1) * i, (size.height - tall) / 2),
+                size = Size(bar, tall),
+                cornerRadius = CornerRadius(bar / 2)
+            )
+        }
+    }
+}
+
+private val VOICE_BARS = floatArrayOf(0.6f, 1f, 0.75f)
+private const val VOICE_MS = 100
 
 /** A line over the bar at the bottom, in a pill of its own; with [onClick] it leads somewhere, and an arrow says so. */
 @Composable

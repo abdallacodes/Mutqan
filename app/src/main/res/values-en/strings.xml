@@ -1672,6 +1672,8 @@
     <string name="recite_preparing">Getting ready…</string>
     <string name="recite_listening">Listening…</string>
     <string name="recite_hint_listening">Start at any verse on the page</string>
+    <string name="recite_no_voice">No voice is heard. Bring the phone closer.</string>
+    <string name="recite_no_place">Your voice is heard, but not yet where you are. Say the verse again from its start.</string>
     <string name="recite_hold_to_reveal">To see a verse, press and hold it</string>
     <string name="recite_tap_to_cover">Tap it to cover it again</string>
     <string name="recite_now_missed">The coloured place was not heard</string>

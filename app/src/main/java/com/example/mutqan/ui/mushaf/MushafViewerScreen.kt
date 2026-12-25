@@ -96,6 +96,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.mutqan.domain.audio.RecitationController
+import com.example.mutqan.domain.recite.Hearing
 import com.example.mutqan.domain.recite.KeepReciteEngineReady
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
@@ -1127,6 +1128,13 @@ fun MushafViewerScreen(
                     PlaceTrailDot(backdrop, colors, trail.places.size, onClick = { trailOpen = true }, modifier = trailModifier)
                 }
             }
+            // A page on which nothing appears says why, and what to do, also when the bar is tucked away.
+            val heard = when (recite.hearing) {
+                Hearing.FINE -> null
+                Hearing.NO_VOICE -> R.string.recite_no_voice
+                Hearing.NO_PLACE -> R.string.recite_no_place
+            }
+            if (heard != null) MushafNotice(backdrop, colors, stringResource(heard), modifier = Modifier.padding(bottom = 8.dp))
             // The bars are away while the text is covered: one small button brings back the cover bar.
             if (coverOn && !coverBarShown) {
                 MushafGlass(backdrop, colors, CircleShape, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp)) {
@@ -1217,7 +1225,8 @@ fun MushafViewerScreen(
                                 }
                             }
                         ),
-                        marked   = MushafReviewTint.takeIf { recite.latest != null && barSays == null }
+                        marked   = MushafReviewTint.takeIf { recite.latest != null && barSays == null },
+                        voice    = reciter.level
                     )
                 }
             }

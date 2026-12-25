@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 /** The sound of a recitation, a tenth of a second at a time, as the listener takes it: 16 kHz, one channel. Never stored. */
@@ -72,8 +73,16 @@ class VoiceMeter {
     private var voiced = 0L
     private var loudest = 0f
     private var quiet = 0L
+    private var spoken = 0L
     private val latest = FloatArray(ROOM_PIECES) { Float.MAX_VALUE }
     private var next = 0
+
+    /** For how long there was a voice beyond doubt, well over the room: a hum alone does not count, however long it goes on. */
+    val spokenMs: Long get() = ms(spoken)
+
+    /** How far the latest sound stands over the room, from 0 to 1 at the loudest: for a sign that moves with the voice. */
+    var level = 0f
+        private set
 
     fun hear(pcm: FloatArray): Heard.Time {
         var sum = 0f
@@ -88,8 +97,12 @@ class VoiceMeter {
         if (loud > LEAST && loud > loudest * SHARE) voiced += size
         latest[next] = loud
         next = (next + 1) % ROOM_PIECES
-        val speaks = loud > LEAST && loud > loudest * TRAIL_SHARE && loud > latest.min() * ABOVE_ROOM
+        val room = latest.min()
+        val floor = maxOf(LEAST, room * ABOVE_ROOM)
+        val speaks = loud > floor && loud > loudest * TRAIL_SHARE
         quiet = if (speaks) 0L else quiet + size
+        if (loud > LEAST && loud > room * WELL_ABOVE_ROOM) spoken += size
+        level = if (loud <= floor) 0f else ln(loud / floor) / ln(maxOf(loudest / floor, LEVELS))
         return Heard.Time(ms(samples), ms(voiced), ms(quiet))
     }
 
@@ -108,5 +121,8 @@ class VoiceMeter {
         /** The room is as loud as the quietest tenth of a second in 15 seconds, and never quite the same. */
         const val ROOM_PIECES = 150
         const val ABOVE_ROOM = 1.5f
+        const val WELL_ABOVE_ROOM = 3f
+        /** The sign goes up to 20 dB over the room, or to the loudest of late when that is more. */
+        const val LEVELS = 10f
     }
 }
