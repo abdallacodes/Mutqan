@@ -229,8 +229,8 @@ private val MushafSpotTint = Color(0x66D9B13A)
 private val MushafGroupTint = Color(0x40C9A227)
 private val MushafBookmarkTint = Color(0x403F8EDC)
 private val MushafWeakTint = Color(0x50E9897F)
-/** Words to look at again after reciting aloud. */
-private val MushafReviewTint = Color(0x66E58A2B)
+/** Words to look at again after reciting aloud: mulberry, which no other tint comes near on any colour of the page. */
+private val MushafReviewTint = Color(0x70C23FA0)
 
 // The user's subjects: soft, and apart from the other marks (gold, blue, red), taking turns along the page.
 private val MushafSubjectTintA = Color(0x248E6FD8)
