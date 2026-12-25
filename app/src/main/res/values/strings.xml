@@ -1936,7 +1936,7 @@
     <string name="recite_mixed_up">انتقلتَ إلى %1$s %2$d، وهي تشبه %3$s %4$d</string>
     <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>
     <string name="recite_now_other">راجع الكلمة الملوّنة</string>
-    <string name="recite_now_extra">ربما زيدت كلمة عند الموضع الملوّن</string>
+    <string name="recite_now_extra">ربما زيدت كلمة هنا</string>
     <string name="recite_review_title">راجع هذه المواضع</string>
     <string name="recite_review_none">لم يُلحظ ما يحتاج إلى مراجعة</string>
     <string name="recite_review_note">قد يخطئ السماع، فتأكد من المصحف.</string>
