@@ -34,14 +34,17 @@ data class Mistake(
 /**
  * What is kept of a recitation while it goes on: every place that was marked, also those put right since. With the phone
  * buzzing at each, most are put right at once, and a history without them would be nearly empty. What was tinted for a moment
- * only is not kept ([Certainty.PASSING]).
+ * only is not kept ([Certainty.PASSING]). [cue]: words the page showed from the start.
  */
-class ReciteLog(private val ids: WordIds) {
-    private var take = ReciteTake(ids)
+class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.EMPTY) {
+    private var take = ReciteTake(ids, cue)
     private val marked = LinkedHashMap<Int, ReviewItem>()
     private val byHand = HashSet<Int>()
 
-    val words: Int get() = take.wordsRead
+    val words: Int get() = take.wordsRead - ids.count(cue)
+
+    /** The reader looked at a verse. */
+    val isHelped: Boolean get() = byHand.isNotEmpty()
 
     fun follow(take: ReciteTake) {
         if (take.review != this.take.review) for (place in take.review) if (place.isKept) marked[place.firstWordId] = place
@@ -74,8 +77,13 @@ class ReciteLog(private val ids: WordIds) {
         return out
     }
 
+    /** Whether [place] was recited from memory, with no mark on it. */
+    fun isRight(place: ReviewItem): Boolean =
+        (place.firstWordId..place.lastWordId).all(::saidFromMemory) && places().none { it.item.touches(place) }
+
     /** Whether the word was said from memory; a verse's number is always taken for said. */
-    fun saidFromMemory(wordId: Int): Boolean = ids.isMarker(wordId) || wordId in take.read && ids.ayahOf(wordId) !in byHand
+    fun saidFromMemory(wordId: Int): Boolean =
+        ids.isMarker(wordId) || wordId in take.read && wordId !in cue && ids.ayahOf(wordId) !in byHand
 
     private val ReviewItem.isKept get() = certainty != Certainty.PASSING
 
@@ -117,10 +125,42 @@ object MistakeBook {
         return changed.values + new
     }
 
+    /**
+     * What becomes in [kept] of [place], noted in the recitation begun at [at], once the reader has said how it was: a slip, or
+     * read right; null takes their word back, and leaves it as if nothing had been noted. [before]: the mistakes as they were
+     * before that recitation, since the place may have been an old one.
+     */
+    fun settled(kept: List<Mistake>, before: List<Mistake>, place: ReviewItem, at: Long, slip: Boolean?): Settled {
+        fun List<Mistake>.at(place: ReviewItem) =
+            firstOrNull { it.firstWordId == place.firstWordId } ?: firstOrNull { isBeside(it.item, place) }
+        val old = before.at(place)
+        val now = if (old != null) kept.firstOrNull { it.id == old.id } else kept.filter { it.firstAt == at }.at(place)
+        if (slip == true) {
+            val first = old?.let { it.copy(times = it.times + 1) } ?: Mistake(place.kind, place.firstWordId, place.lastWordId, times = 1, firstAt = at, lastAt = at)
+            return Settled(
+                put = first.copy(
+                    kind = place.kind, firstWordId = place.firstWordId, lastWordId = place.lastWordId,
+                    lastAt = at, correctedAt = 0L, id = now?.id ?: first.id
+                )
+            )
+        }
+        return when {
+            // Taken out of the history meanwhile, or never in it.
+            now == null -> Settled()
+            old == null -> Settled(gone = now)
+            // It had been a mistake before, and this time it was read right.
+            slip == false && !old.isCorrected -> Settled(put = old.copy(correctedAt = at))
+            else -> Settled(put = old)
+        }
+    }
+
     /** The listener marks the same slip a word early or late from one time to the next. */
     private fun isBeside(a: ReviewItem, b: ReviewItem): Boolean =
         abs(a.firstWordId - b.firstWordId) <= 1 && a.firstWordId == a.lastWordId && b.firstWordId == b.lastWordId
 }
+
+/** One mistake to keep, or to take out. */
+class Settled(val put: Mistake? = null, val gone: Mistake? = null)
 
 /** Passages and places as the text they are stored in: `1-7,20-25` and `kind:first:last:putRight` parted by commas. */
 object ReciteCodec {

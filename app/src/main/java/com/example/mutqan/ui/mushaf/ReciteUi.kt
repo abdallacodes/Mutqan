@@ -3,14 +3,11 @@ package com.example.mutqan.ui.mushaf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,21 +24,15 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.example.mutqan.R
-import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
-import com.example.mutqan.quran.QuranRepository
 import com.example.mutqan.ui.components.FolioSheetInsets
 import com.example.mutqan.ui.components.PaperChoice
 import com.example.mutqan.ui.components.PaperLink
@@ -49,11 +40,6 @@ import com.example.mutqan.ui.components.PaperProgress
 import com.example.mutqan.ui.components.PaperSpace
 import com.example.mutqan.ui.components.PaperSwitch
 import com.example.mutqan.ui.components.PrimaryButton
-import com.example.mutqan.ui.recite.PlaceEntry
-import com.example.mutqan.ui.recite.PlaceWords
-import com.example.mutqan.ui.recite.label
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private fun megabytes(bytes: Long): Int = ((bytes + 500_000) / 1_000_000).toInt()
 
@@ -198,49 +184,6 @@ private fun Fact(icon: ImageVector, text: String) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-}
-
-/** How a recitation went: how much was heard, and the places to look at again. It never says that a word was wrong. */
-@Composable
-internal fun ReciteReviewSheet(
-    wordsRead: Int,
-    places: List<NotedPlace>,
-    onGo: (page: Int, ayahId: Int) -> Unit,
-    onHistory: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    ReciteSheetFrame(onDismiss) {
-        LazyColumn(contentPadding = PaddingValues(start = PaperSpace.Gutter, end = PaperSpace.Gutter, bottom = 16.dp)) {
-            item {
-                Text(
-                    text = stringResource(if (places.isEmpty()) R.string.recite_review_none else R.string.recite_review_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                // «Nothing noticed» must not be taken for more than it says.
-                val note = stringResource(if (places.isEmpty()) R.string.recite_none_note else R.string.recite_review_note)
-                Text(
-                    text = pluralStringResource(R.plurals.recite_heard, wordsRead, wordsRead) + " " + note,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                )
-            }
-            items(places) { ReviewRow(it, onGo) }
-            item { PaperLink(text = stringResource(R.string.recite_history_open), onClick = onHistory) }
-        }
-    }
-}
-
-@Composable
-private fun ReviewRow(noted: NotedPlace, onGo: (page: Int, ayahId: Int) -> Unit) {
-    val context = LocalContext.current
-    val place by produceState<PlaceWords?>(null, noted.item) {
-        value = withContext(Dispatchers.IO) { PlaceWords.of(noted.item, QuranRepository.getInstance(context)) }
-    }
-    val found = place ?: return
-    val label = noted.item.kind.label() + if (noted.putRight) " · " + stringResource(R.string.recite_put_right) else ""
-    PlaceEntry(found, label, onGo = { onGo(found.page, found.ayahId) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

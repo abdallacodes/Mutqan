@@ -15,13 +15,36 @@ class RecitationsRepository(private val dao: ReciteDao) {
 
     fun mistakes(): Flow<List<Mistake>> = dao.observeMistakes().map { rows -> rows.mapNotNull(::mistake) }
 
-    /** Keeps what [log] has of a recitation begun at [startedAt]; one of a word or two is none. */
-    suspend fun keep(log: ReciteLog, startedAt: Long, millis: Long) {
-        if (log.words < LEAST_WORDS) return
+    /** The recitation kept that was begun at [at], and the mistakes as they were [before] it: for [settle]. */
+    class Kept(val at: Long, val before: List<Mistake>)
+
+    /** Keeps what [log] has of a recitation begun at [startedAt]; one of a word or two is none, and null. */
+    suspend fun keep(log: ReciteLog, startedAt: Long, millis: Long): Kept? {
+        if (log.words < LEAST_WORDS) return null
         val places = log.places()
-        val row = row(Recitation(startedAt, millis, log.words, log.passages(), places))
-        dao.keep(row) { kept -> MistakeBook.after(kept.mapNotNull(::mistake), places, startedAt, log::saidFromMemory).map(::row) }
+        var before = emptyList<Mistake>()
+        dao.keep(row(Recitation(startedAt, millis, log.words, log.passages(), places))) { kept ->
+            before = kept.mapNotNull(::mistake)
+            MistakeBook.after(before, places, startedAt, log::saidFromMemory).map(::row)
+        }
+        return Kept(startedAt, before)
     }
+
+    /** A place recited again on its own is no recitation of its own: only what it changes in the mistakes is kept. */
+    suspend fun keepAgain(log: ReciteLog, startedAt: Long) =
+        dao.change { kept -> MistakeBook.after(kept.mapNotNull(::mistake), log.places(), startedAt, log::saidFromMemory).map(::row) }
+
+    /** The reader says whether [place], noted in the recitation [of], was a [slip]; null takes that back (see [MistakeBook.settled]). */
+    suspend fun settle(of: Kept, place: NotedPlace, slip: Boolean?) = dao.settle(
+        at = of.at,
+        places = { text ->
+            val others = ReciteCodec.places(text).filter { it.item.firstWordId != place.item.firstWordId }
+            ReciteCodec.places(if (slip == true) (others + place).sortedBy { it.item.firstWordId } else others)
+        },
+        change = { kept ->
+            MistakeBook.settled(kept.mapNotNull(::mistake), of.before, place.item, of.at, slip).let { it.put?.let(::row) to it.gone?.let(::row) }
+        }
+    )
 
     suspend fun remove(mistake: Mistake) = dao.deleteMistakes(listOf(row(mistake)))
 

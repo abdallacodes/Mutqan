@@ -51,6 +51,25 @@ abstract class ReciteDao {
         putMistakes(change(allMistakes()))
     }
 
+    @Query("SELECT * FROM recitations WHERE started_at = :at LIMIT 1")
+    abstract suspend fun recitationBegunAt(at: Long): RecitationEntity?
+
+    @Transaction
+    open suspend fun change(change: (List<ReciteMistakeEntity>) -> List<ReciteMistakeEntity>) = putMistakes(change(allMistakes()))
+
+    /** Changes the [places] of the recitation begun at [at], and the one mistake to keep or take out with it, both or neither. */
+    @Transaction
+    open suspend fun settle(
+        at: Long,
+        places: (String) -> String,
+        change: (List<ReciteMistakeEntity>) -> Pair<ReciteMistakeEntity?, ReciteMistakeEntity?>
+    ) {
+        recitationBegunAt(at)?.let { putRecitations(listOf(it.copy(places = places(it.places)))) }
+        val (put, gone) = change(allMistakes())
+        put?.let { putMistakes(listOf(it)) }
+        gone?.let { deleteMistakes(listOf(it)) }
+    }
+
     /** Takes a recitation out with [mistakes], those known from it alone. */
     @Transaction
     open suspend fun takeOut(recitation: Int, mistakes: List<ReciteMistakeEntity>) {

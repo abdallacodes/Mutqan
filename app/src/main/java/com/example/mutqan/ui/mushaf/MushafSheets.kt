@@ -130,13 +130,25 @@ fun MushafJumpSheet(quran: QuranRepository, currentPage: Int, onGo: (Int) -> Uni
     }
 }
 
-/** Says how reciting a page went and logs it as a revision of that page. */
+/**
+ * Says how reciting the [pages] (runs of them) went and logs it as a revision of them. [suggested] and [suggestedTags]: what
+ * is chosen to begin with, when the recitation was listened to.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MushafRevisedSheet(page: Int, onSave: (RecallOutcome, Set<MistakeTag>) -> Unit, onDismiss: () -> Unit) {
+fun MushafRevisedSheet(
+    pages: List<IntRange>,
+    onSave: (RecallOutcome, Set<MistakeTag>) -> Unit,
+    onDismiss: () -> Unit,
+    suggested: RecallOutcome = RecallOutcome.INDEPENDENT,
+    suggestedTags: Set<MistakeTag> = emptySet()
+) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var outcome by remember { mutableStateOf(RecallOutcome.INDEPENDENT) }
-    var tags by remember { mutableStateOf(emptySet<MistakeTag>()) }
+    var outcome by remember { mutableStateOf(suggested) }
+    var tags by remember { mutableStateOf(suggestedTags) }
+    // What it changes is shown for the longest run: nearly always there is only one.
+    val shown = pages.maxBy { it.last - it.first }
+    val count = pages.sumOf { it.last - it.first + 1 }
 
     ModalBottomSheet(contentWindowInsets = FolioSheetInsets, onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
@@ -147,7 +159,11 @@ fun MushafRevisedSheet(page: Int, onSave: (RecallOutcome, Set<MistakeTag>) -> Un
                 .padding(bottom = 32.dp)
         ) {
             Text(
-                text = stringResource(R.string.mushaf_revised_title, page),
+                text = when {
+                    count == 1 -> stringResource(R.string.mushaf_revised_title, shown.first)
+                    pages.size == 1 -> stringResource(R.string.mushaf_revised_title_range, shown.first, shown.last)
+                    else -> pluralStringResource(R.plurals.mushaf_revised_title_count, count, count)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(bottom = 12.dp)
             )
@@ -156,7 +172,7 @@ fun MushafRevisedSheet(page: Int, onSave: (RecallOutcome, Set<MistakeTag>) -> Un
                 tags = tags,
                 onOutcomeChange = { outcome = it },
                 onTagsChange = { tags = it },
-                preview = OutcomePreview(page..page)
+                preview = OutcomePreview(shown)
             )
             PaperButton(
                 text = stringResource(R.string.btn_save),

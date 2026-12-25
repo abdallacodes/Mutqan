@@ -63,6 +63,11 @@ class RecitationController private constructor(context: Context) {
         ids.firstOrNull()?.let { start(RecitationRun.Listed(ids), it, s) }
     }
 
+    /** Plays the verses [ids] and no more. */
+    suspend fun playVerses(ids: List<Int>) {
+        ids.firstOrNull()?.let { start(RecitationRun.Listed(ids), it, settings()) }
+    }
+
     /** Downloads, for the chosen reciter, every surah that has a verse beginning on [pages]. */
     suspend fun downloadPages(pages: Collection<Int>) {
         val index = quran.ayahIndex

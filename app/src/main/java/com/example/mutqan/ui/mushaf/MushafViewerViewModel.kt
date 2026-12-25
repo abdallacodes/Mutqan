@@ -145,8 +145,9 @@ class MushafViewerViewModel(
     suspend fun versesOfPage(page: Int): IntRange? = withContext(Dispatchers.IO) { quran.ayahIdRangeOfPages(page, page) }
 
     /** Records that [page] was revised with the given outcome, dated today. */
-    fun logPageRevision(page: Int, outcome: RecallOutcome, tags: Set<MistakeTag>) {
-        viewModelScope.launch { study.addRevision(page, page, outcome, tags, startOfTodayUtcMillis()) }
+    /** Logs each run of [pages] as revised today. */
+    fun logRevision(pages: List<IntRange>, outcome: RecallOutcome, tags: Set<MistakeTag>) {
+        viewModelScope.launch { pages.forEach { study.addRevision(it.first, it.last, outcome, tags, startOfTodayUtcMillis()) } }
     }
 
     /** Every bookmark and weak passage, for tinting ayahs and for the save sheet. */

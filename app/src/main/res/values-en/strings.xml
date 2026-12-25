@@ -1135,6 +1135,11 @@
     <string name="mushaf_cd_toggle_bar">Show or hide the bar</string>
     <string name="mushaf_cd_revised">Log a revision of this page</string>
     <string name="mushaf_revised_title">Revised page\u00A0%1$d</string>
+    <string name="mushaf_revised_title_range">Revised pages %1$d–%2$d</string>
+    <plurals name="mushaf_revised_title_count">
+        <item quantity="one">Revised %d page</item>
+        <item quantity="other">Revised %d pages</item>
+    </plurals>
     <string name="mushaf_revised_saved">Revision logged</string>
     <string name="mushaf_cd_cover">Cover the text to recite</string>
     <string name="mushaf_cover_hint">Tap a verse to reveal it</string>
@@ -1674,6 +1679,7 @@
     <string name="recite_preparing">Getting ready…</string>
     <string name="recite_listening">Listening…</string>
     <string name="recite_hint_listening">Start at any verse</string>
+    <string name="recite_hint_go_on">Go on after the words shown</string>
     <string name="recite_hint_choose">Which surah? Or just start</string>
     <string name="recite_no_voice">No voice is heard. Bring the phone closer.</string>
     <string name="recite_no_place">Your voice is heard, but not yet where you are. Say the verse again from its start.</string>
@@ -1687,6 +1693,23 @@
     <string name="recite_review_none">Nothing noticed to review</string>
     <string name="recite_review_note">It can mishear, so check with the Mushaf.</string>
     <string name="recite_none_note">It follows the words, not the vowels or the rules of tajweed, and it can mishear.</string>
+    <string name="recite_end_open">How it went</string>
+    <string name="recite_unsure_title">Not heard clearly</string>
+    <string name="recite_unsure_hint">You know best: did you slip here?</string>
+    <string name="recite_act_slipped">I slipped</string>
+    <string name="recite_act_read_right">I read it right</string>
+    <string name="recite_act_again">Recite again</string>
+    <string name="recite_act_stop_verse">Stop</string>
+    <string name="recite_act_not_wrong">Not a mistake</string>
+    <string name="recite_not_counted">Not counted as a mistake</string>
+    <string name="recite_again_right">Recited right this time</string>
+    <string name="recite_again_not_yet">Not heard right yet</string>
+    <string name="recite_log_page">Log page\u00A0%1$d as revised</string>
+    <plurals name="recite_log_pages">
+        <item quantity="one">Log %d page as revised</item>
+        <item quantity="other">Log %d pages as revised</item>
+    </plurals>
+    <string name="recite_log_suggested">Suggested: %1$s</string>
     <string name="recite_put_right">put right at once</string>
     <string name="recite_kind_missed">Not heard</string>
     <string name="recite_kind_other">Another word may have been read</string>

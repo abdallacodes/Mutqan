@@ -49,6 +49,8 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
 
     fun isFirst(wordId: Int): Boolean = wordId == firstWord[ayahOf(wordId)]
 
+    fun isSameSurah(a: Int, b: Int): Boolean = surahOf[ayahOf(a)] == surahOf[ayahOf(b)]
+
     /** The word read before [wordId], which may be the last of the verse before; 0 before the first of all. */
     fun before(wordId: Int): Int = if (wordId > 1 && isMarker(wordId - 1)) wordId - 2 else wordId - 1
 
@@ -275,7 +277,15 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         fun takenBack(): Slip? = if (sure) this else if (shown) copy(doubt = null, since = null, calmed = true) else null
     }
 
-    constructor(ids: WordIds) : this(ids, Now())
+    /** [cue]: words the page shows, which the reader is to go on from: the word after them is due. */
+    constructor(ids: WordIds, cue: IntRange = IntRange.EMPTY) : this(
+        ids,
+        if (cue.isEmpty()) Now()
+        else Now(
+            read = cue.toSet(), stretch = cue.first, earliest = cue.first,
+            at = if (ids.isMarker(cue.last)) cue.last - 1 else cue.last, done = cue
+        )
+    )
 
     /** The words recited, with the one being said. */
     val read: Set<Int> get() = now.read
@@ -346,8 +356,19 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         is Heard.Time -> finished(heard).rested(heard).passed(heard).stood(heard)
     }
 
-    /** Nothing more will be heard: the word being said is taken as finished. */
-    fun ended(): ReciteTake = if (saying == 0) this else with(now.copy(saying = 0, sayingSince = null))
+    /**
+     * Nothing more will be heard. The word being said is taken as finished, and a gap just seen is tinted, since there is no
+     * more time to wait. A word that was due and not yet sure to have gone wrong was never recited: it goes.
+     */
+    fun ended(): ReciteTake {
+        val said = finished()
+        val slip = now.slip?.takeIf { it.sure }
+        val gaps = now.doubts.filterValues { it.own && !it.shows }
+        if (slip == now.slip && gaps.isEmpty()) return said
+        return with(said.now.copy(slip = slip, doubts = now.doubts + gaps.mapValues { it.value.copy(tinted = true) }))
+    }
+
+    private fun finished(): ReciteTake = if (saying == 0) this else with(now.copy(saying = 0, sayingSince = null))
 
     /**
      * The reader goes back to where they were, and [word] is the last one they said there: the next word is due again, and
@@ -504,7 +525,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val since = now.sayingSince
         return when {
             saying == 0 -> this
-            time.quietMs >= PAUSE_MS || since != null && time.ms - since >= LONGEST_MS -> ended()
+            time.quietMs >= PAUSE_MS || since != null && time.ms - since >= LONGEST_MS -> finished()
             since == null -> with(now.copy(sayingSince = time.ms))
             else -> this
         }

@@ -1279,6 +1279,15 @@
     <string name="mushaf_cd_toggle_bar">إظهار الشريط أو إخفاؤه</string>
     <string name="mushaf_cd_revised">سجّل مراجعة هذه الصفحة</string>
     <string name="mushaf_revised_title">مراجعة الصفحة\u00A0%1$d</string>
+    <string name="mushaf_revised_title_range">مراجعة الصفحات %1$d–%2$d</string>
+    <plurals name="mushaf_revised_title_count">
+        <item quantity="zero">مراجعة %d صفحة</item>
+        <item quantity="one">مراجعة صفحة واحدة</item>
+        <item quantity="two">مراجعة صفحتين</item>
+        <item quantity="few">مراجعة %d صفحات</item>
+        <item quantity="many">مراجعة %d صفحة</item>
+        <item quantity="other">مراجعة %d صفحة</item>
+    </plurals>
     <string name="mushaf_revised_saved">سُجّلت المراجعة</string>
     <string name="mushaf_cd_cover">إخفاء النص للتسميع</string>
     <string name="mushaf_cover_hint">اضغط على آية لإظهارها</string>
@@ -1928,6 +1937,7 @@
     <string name="recite_preparing">جارٍ التحضير…</string>
     <string name="recite_listening">جارٍ الاستماع…</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
+    <string name="recite_hint_go_on">أكمل بعد الكلمات الظاهرة</string>
     <string name="recite_hint_choose">ابدأ من أي آية، أو اختر السورة</string>
     <string name="recite_no_voice">لا يُسمع صوت. قرّب الجهاز منك.</string>
     <string name="recite_no_place">صوتك مسموع، ولم يُعرف الموضع بعد. أعد الآية من أولها.</string>
@@ -1941,6 +1951,27 @@
     <string name="recite_review_none">لم يُلحظ ما يحتاج إلى مراجعة</string>
     <string name="recite_review_note">قد يخطئ السماع، فتأكد من المصحف.</string>
     <string name="recite_none_note">يتابع الكلمات، لا الحركات ولا أحكام التجويد، وقد يخطئ في السماع.</string>
+    <string name="recite_end_open">نتيجة التسميع</string>
+    <string name="recite_unsure_title">لم تُسمع جيدًا</string>
+    <string name="recite_unsure_hint">أنت أعلم: هل أخطأتَ فيها؟</string>
+    <string name="recite_act_slipped">أخطأتُ فيها</string>
+    <string name="recite_act_read_right">قرأتُها صحيحة</string>
+    <string name="recite_act_again">أعدها</string>
+    <string name="recite_act_stop_verse">أوقف</string>
+    <string name="recite_act_not_wrong">ليس خطأ</string>
+    <string name="recite_not_counted">لا يُحسب خطأ</string>
+    <string name="recite_again_right">أعدتَها صحيحة</string>
+    <string name="recite_again_not_yet">لم تُسمع صحيحة بعد</string>
+    <string name="recite_log_page">سجّل مراجعة الصفحة\u00A0%1$d</string>
+    <plurals name="recite_log_pages">
+        <item quantity="zero">سجّل مراجعة %d صفحة</item>
+        <item quantity="one">سجّل مراجعة صفحة واحدة</item>
+        <item quantity="two">سجّل مراجعة الصفحتين</item>
+        <item quantity="few">سجّل مراجعة %d صفحات</item>
+        <item quantity="many">سجّل مراجعة %d صفحة</item>
+        <item quantity="other">سجّل مراجعة %d صفحة</item>
+    </plurals>
+    <string name="recite_log_suggested">المقترح: %1$s</string>
     <string name="recite_put_right">صحّحتَه في الحال</string>
     <string name="recite_kind_missed">لم يُسمع</string>
     <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>

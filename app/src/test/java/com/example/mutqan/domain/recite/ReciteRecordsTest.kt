@@ -119,4 +119,46 @@ class ReciteRecordsTest {
         assertEquals(listOf(3..4), ReciteCodec.passages("x,9-2,3-4,0-5"))
         assertEquals(listOf(noted(9)), ReciteCodec.places("7:1:1:0,1:9:9:0,1:9"))
     }
+
+    /** What is in the history once [place], noted in the recitation begun at 200, has been settled. */
+    private fun settled(before: List<Mistake>, place: NotedPlace, slip: Boolean?, isKept: Boolean = true): List<Mistake> {
+        val after = if (isKept) MistakeBook.after(before, listOf(place), 200) { false } else emptyList()
+        val kept = before.map { m -> after.firstOrNull { it.id == m.id } ?: m } + after.filter { it.id == 0 }.map { it.copy(id = 50) }
+        val change = MistakeBook.settled(kept, before, place.item, 200, slip)
+        return kept.filter { it != change.gone && it.id != change.put?.id } + listOfNotNull(change.put)
+    }
+
+    @Test
+    fun `a place read right after all is no mistake`() {
+        assertEquals("a new one goes", emptyList<Mistake>(), settled(emptyList(), noted(9), slip = false))
+        val open = mistake(9, id = 3)
+        assertEquals("an old one was corrected", listOf(open.copy(correctedAt = 200)), settled(listOf(open), noted(9), slip = false))
+        assertEquals("also marked a word aside", listOf(open.copy(correctedAt = 200)), settled(listOf(open), noted(10), slip = false))
+        val corrected = open.copy(correctedAt = 150)
+        assertEquals("and one corrected before is so again", listOf(corrected), settled(listOf(corrected), noted(9), slip = false))
+        assertEquals("others stay", listOf(mistake(20)), settled(listOf(mistake(20)), noted(9), slip = false))
+    }
+
+    @Test
+    fun `a place that was a slip counts once, however often that is said`() {
+        val new = Mistake(ReviewKind.OTHER, 9, 9, times = 1, firstAt = 200, lastAt = 200)
+        assertEquals(listOf(new.copy(id = 50)), settled(emptyList(), noted(9), slip = true))
+        assertEquals("one that was not kept yet", listOf(new), settled(emptyList(), noted(9), slip = true, isKept = false))
+        val open = mistake(9, times = 2, id = 3)
+        assertEquals(listOf(open.copy(times = 3, lastAt = 200)), settled(listOf(open), noted(9), slip = true))
+    }
+
+    @Test
+    fun `a place not kept is as before once the reader takes their word back`() {
+        val open = mistake(9, id = 3)
+        assertEquals(listOf(open), settled(listOf(open), noted(9), slip = null, isKept = false))
+        assertEquals(emptyList<Mistake>(), settled(emptyList(), noted(9), slip = null, isKept = false))
+    }
+
+    @Test
+    fun `a mistake taken out of the history meanwhile does not come back for being read right`() {
+        val change = MistakeBook.settled(emptyList(), listOf(mistake(9)), ReviewItem(ReviewKind.OTHER, 9, 9), 200, slip = false)
+        assertEquals(null, change.put)
+        assertEquals(null, change.gone)
+    }
 }
