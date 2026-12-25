@@ -19,6 +19,8 @@ object ReciteOutcome {
             ReviewKind.MISSED -> MistakeTag.OMISSION
             ReviewKind.OTHER -> MistakeTag.SUBSTITUTION
             ReviewKind.EXTRA -> MistakeTag.ADDITION
+            ReviewKind.PROMPTED -> MistakeTag.PROMPT_NEEDED
+            ReviewKind.PAUSED -> MistakeTag.HESITATION
         }
     }
 

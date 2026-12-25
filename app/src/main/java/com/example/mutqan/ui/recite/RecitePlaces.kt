@@ -47,14 +47,16 @@ internal fun ReviewKind.label(): String = stringResource(
         ReviewKind.MISSED -> R.string.recite_kind_missed
         ReviewKind.OTHER -> R.string.recite_kind_other
         ReviewKind.EXTRA -> R.string.recite_kind_extra
+        ReviewKind.PROMPTED -> R.string.recite_kind_prompted
+        ReviewKind.PAUSED -> R.string.recite_kind_paused
     }
 )
 
-/** The words in the Mushaf's script, those of the place itself marked. */
+/** The words in the Mushaf's script, those of the place itself marked: in red only where something went wrong. */
 @Composable
 internal fun PlaceText(place: PlaceWords, modifier: Modifier = Modifier) {
     val item = place.item
-    val mark = MaterialTheme.colorScheme.error
+    val mark = if (item.kind.isSlip) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
     val span = remember(place) {
         val cut = item.lastWordId - item.firstWordId >= PlaceWords.MOST_WORDS
         if (cut) MushafSpan.of(place.words.filter { it.id < item.firstWordId + PlaceWords.MOST_WORDS }) + MushafSpan.More

@@ -52,7 +52,8 @@ import androidx.compose.ui.graphics.luminance
  * Covers the words of a page for reciting from memory: every ayah is drawn as grey bars in place of its words
  * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it, or the word itself is
  * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
- * with [reviewTint], whether shown or still covered, those also in [unsureWords] paler. While the page is recited the bar of [hereWord], the word being said,
+ * with [reviewTint], whether shown or still covered, those also in [unsureWords] paler. The words in [promptedWords], which the
+ * reader asked for, are marked with [promptTint]. While the page is recited the bar of [hereWord], the word being said,
  * stands out in the colour [placeTint]; where nothing is uncovered the bars of [saidWords] take that colour too, paler.
  */
 class PageCover(
@@ -62,6 +63,8 @@ class PageCover(
     val reviewWords: Set<Int> = emptySet(),
     val unsureWords: Set<Int> = emptySet(),
     val reviewTint: Color = Color.Transparent,
+    val promptedWords: Set<Int> = emptySet(),
+    val promptTint: Color = Color.Transparent,
     val saidWords: Set<Int> = emptySet(),
     val hereWord: Int = 0,
     val placeTint: Color = Color.Transparent
@@ -302,13 +305,18 @@ private fun PageCanvas(
             }
         }
 
-        if (cover != null && cover.reviewWords.isNotEmpty()) {
+        if (cover != null && (cover.reviewWords.isNotEmpty() || cover.promptedWords.isNotEmpty())) {
             val unsure = cover.reviewTint.copy(alpha = cover.reviewTint.alpha * UNSURE_SHARE)
             for (placed in g.lines) {
                 for (word in placed.words) {
-                    if (word.wordId !in cover.reviewWords) continue
+                    val tint = when (word.wordId) {
+                        in cover.unsureWords   -> unsure
+                        in cover.reviewWords   -> cover.reviewTint
+                        in cover.promptedWords -> cover.promptTint
+                        else                   -> continue
+                    }
                     drawRoundRect(
-                        color        = if (word.wordId in cover.unsureWords) unsure else cover.reviewTint,
+                        color        = tint,
                         topLeft      = Offset(word.x, placed.centerY - g.lineHeight * 0.44f),
                         size         = Size(word.width, g.lineHeight * 0.88f),
                         cornerRadius = CornerRadius(g.lineHeight * 0.12f)

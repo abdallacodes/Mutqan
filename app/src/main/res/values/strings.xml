@@ -1939,6 +1939,9 @@
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
     <string name="recite_hint_go_on">أكمل بعد الكلمات الظاهرة</string>
     <string name="recite_hint_choose">ابدأ من أي آية، أو اختر السورة</string>
+    <string name="recite_prompt">لقّنّي</string>
+    <string name="recite_prompt_cd">لقّنّي: أظهر الكلمة التالية وحدها</string>
+    <string name="recite_now_prompted">أكمل من الكلمة الظاهرة</string>
     <string name="recite_no_voice">لا يُسمع صوت. قرّب الجهاز منك.</string>
     <string name="recite_no_place">صوتك مسموع، ولم يُعرف الموضع بعد. أعد الآية من أولها.</string>
     <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
@@ -1976,6 +1979,8 @@
     <string name="recite_kind_missed">لم يُسمع</string>
     <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>
     <string name="recite_kind_extra">ربما زيدت كلمة هنا</string>
+    <string name="recite_kind_prompted">لُقّنتَها</string>
+    <string name="recite_kind_paused">توقفتَ طويلًا قبلها</string>
     <plurals name="recite_to_review">
         <item quantity="zero">لا شيء للمراجعة</item>
         <item quantity="one">موضع واحد للمراجعة</item>

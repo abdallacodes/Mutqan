@@ -4,6 +4,7 @@ import com.example.mutqan.domain.MistakeTag
 import com.example.mutqan.domain.RecallOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -88,6 +89,7 @@ class RecitePartTest {
         assertEquals("on two pages", RecallOutcome.SELF_CORRECTED, ReciteOutcome.suggested(slips = 3, helped = false, pages = 2))
         assertEquals(RecallOutcome.HINTED, ReciteOutcome.suggested(slips = 0, helped = true, pages = 1))
         assertEquals(setOf(MistakeTag.OMISSION, MistakeTag.ADDITION), ReciteOutcome.tags(listOf(ReviewKind.MISSED, ReviewKind.EXTRA, ReviewKind.MISSED)))
+        assertEquals(setOf(MistakeTag.PROMPT_NEEDED, MistakeTag.HESITATION), ReciteOutcome.tags(listOf(ReviewKind.PROMPTED, ReviewKind.PAUSED)))
     }
 
     @Test
@@ -96,5 +98,69 @@ class RecitePartTest {
         assertFalse(ReciteOutcome.isRecited(listOf(1, 2, 3, 4)) { it <= 1 })
         assertFalse(ReciteOutcome.isRecited(emptyList()) { true })
         assertEquals(listOf(3..5, 9..9), ReciteOutcome.runs(listOf(9, 4, 3, 5)))
+    }
+
+    @Test
+    fun `a word asked for is shown, one more each time, and none that was said`() {
+        val take = ReciteTake(ids).hear(place(1, 1, 2))
+        val once = take.prompt(0)
+        assertEquals(setOf(10), once.prompted)
+        assertTrue(once.isPrompted)
+        assertEquals("it is not said yet", 9, once.at)
+        assertFalse(10 in once.read)
+        assertEquals("the second may be the next verse's first", listOf(10, 11, 13), once.prompt(0).prompt(0).prompted.toList())
+        val on = once.hear(place(1, 2, 3))
+        assertFalse(on.isPrompted)
+        assertEquals("the next one due", listOf(10, 11), on.prompt(0).prompted.toList())
+        assertEquals("before a word is heard, the first of the page", setOf(8), ReciteTake(ids).prompt(8).prompted)
+        assertTrue(ReciteTake(ids).prompt(8).isPrompted)
+        val last = ReciteTake(ids).hear(place(4, 1, 4))
+        assertSame("after the last word of all there is none", last, last.prompt(0))
+    }
+
+    @Test
+    fun `a word that was given is not marked, and what was said before stays noted`() {
+        val stuck = ReciteTake(ids).hear(place(1, 1, 2)).prompt(0)
+        val other = Heard.Doubt("a", ReviewKind.OTHER, WordAt(2, 1, 3), sure = true, over = false)
+        assertTrue(stuck.hear(other).review.isEmpty())
+        val gap = Heard.Doubt("b", ReviewKind.MISSED, WordAt(2, 1, 3), sure = true, over = false)
+        assertEquals("a gap from the word after it", listOf(11 to 11), stuck.hear(gap).hear(place(2, 1, 2)).review.map { it.firstWordId to it.lastWordId })
+
+        val log = ReciteLog(ids)
+        var take = ReciteTake(ids).hear(place(1, 1, 2)).hear(other).also(log::follow)
+        take = take.prompt(0).also(log::follow)
+        take = take.hear(place(1, 3, 4)).also(log::follow)
+        assertEquals(listOf(NotedPlace(ReviewItem(ReviewKind.OTHER, 10, 10), putRight = true)), log.places())
+        assertTrue(log.isHelped)
+    }
+
+    @Test
+    fun `words given are kept with the places, those in a row as one, and are not from memory`() {
+        val log = ReciteLog(ids)
+        val take = ReciteTake(ids).hear(place(1, 1, 2)).prompt(0).prompt(0).prompt(0).also(log::follow)
+        take.hear(place(1, 3, 4)).hear(place(2, 1, 2)).also(log::follow)
+        assertEquals(listOf(NotedPlace(ReviewItem(ReviewKind.PROMPTED, 10, 13), putRight = false)), log.places())
+        assertFalse(log.saidFromMemory(10))
+        assertTrue(log.saidFromMemory(14))
+        assertFalse(log.isRight(item(10)))
+        assertEquals("an old mistake there stays open", emptyList<Mistake>(), MistakeBook.after(listOf(Mistake(ReviewKind.OTHER, 10, 10, 1, 5, 5)), log.places(), 9, log::saidFromMemory))
+    }
+
+    @Test
+    fun `a long silence within a verse is noted once the reader went on by themselves`() {
+        val log = ReciteLog(ids)
+        val still = ReciteTake(ids).hear(place(1, 1, 2)).hear(time(9000, quietMs = 5900))
+        assertFalse(still.isStuck)
+        val stuck = still.hear(time(9100, quietMs = 6000)).also(log::follow)
+        assertTrue(stuck.isStuck)
+        assertSame(stuck, stuck.hear(time(9200, quietMs = 6100)))
+        assertEquals("nothing yet: they may be done", emptyList<NotedPlace>(), log.places())
+        val on = stuck.hear(place(1, 2, 3)).also(log::follow)
+        assertFalse(on.isStuck)
+        assertEquals(listOf(NotedPlace(ReviewItem(ReviewKind.PAUSED, 10, 10), putRight = false)), log.places())
+        assertTrue("it is no mistake", MistakeBook.after(emptyList(), log.places(), 9, log::saidFromMemory).isEmpty())
+        assertTrue(log.isRight(item(10)))
+        assertFalse("between two verses it is a pause like others", ReciteTake(ids).hear(place(1, 1, 4)).hear(time(9000, quietMs = 9000)).isStuck)
+        assertEquals("asked for, it is a word given", listOf(ReviewKind.PROMPTED), ReciteLog(ids).also { it.follow(stuck.prompt(0).hear(place(1, 2, 3))) }.places().map { it.item.kind })
     }
 }

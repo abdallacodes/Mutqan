@@ -116,6 +116,7 @@ import com.example.mutqan.ui.audio.RecitationSheet
 import com.example.mutqan.ui.audio.rememberAskForNotifications
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -234,6 +235,8 @@ private val MushafBookmarkTint = Color(0x403F8EDC)
 private val MushafWeakTint = Color(0x50E9897F)
 /** Words to look at again after reciting aloud: mulberry, which no other tint comes near on any colour of the page. */
 private val MushafReviewTint = Color(0x70C23FA0)
+/** Words shown to a reader who asked for them: gold, like a word pointed at. */
+private val MushafPromptTint = Color(0x80E0A92E)
 
 // The user's subjects: soft, and apart from the other marks (gold, blue, red), taking turns along the page.
 private val MushafSubjectTintA = Color(0x248E6FD8)
@@ -663,6 +666,8 @@ fun MushafViewerScreen(
                 reviewWords = recite.reviewWords,
                 unsureWords = recite.unsureWords,
                 reviewTint = MushafReviewTint,
+                promptedWords = recite.promptedWords,
+                promptTint = MushafPromptTint,
                 saidWords = if (recite.covered) recite.take?.read.orEmpty() else emptySet(),
                 // Where words appear, the one being said stands out until it is finished and appears.
                 hereWord = if (!recite.listening) 0 else (if (recite.covered) recite.take?.at else recite.take?.saying) ?: 0,
@@ -1256,6 +1261,14 @@ fun MushafViewerScreen(
                             active = false,
                             onClick = { coverOn = false; coverAgain() }
                         ),
+                        prompt   = MushafTool(
+                            icon = Icons.Filled.Lightbulb,
+                            label = stringResource(R.string.recite_prompt),
+                            description = stringResource(R.string.recite_prompt_cd),
+                            active = false,
+                            lit = MushafPromptTint.copy(alpha = 1f).takeIf { recite.take?.isStuck == true },
+                            onClick = { reciter.prompt() }
+                        ),
                         onTuck   = { coverBarsHidden = true; showHeader = false },
                         modifier = if (compactBars) Modifier.padding(bottom = 4.dp)
                                    else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (toolsShown) 8.dp else 0.dp),
@@ -1265,11 +1278,12 @@ fun MushafViewerScreen(
                         status   = barSays ?: stringResource(
                             when {
                                 recite.phase == RecitePhase.STARTING -> R.string.recite_preparing
+                                recite.take?.isPrompted == true -> R.string.recite_now_prompted
                                 else -> when (recite.latest?.kind) {
                                     ReviewKind.MISSED -> R.string.recite_now_missed
                                     ReviewKind.OTHER -> R.string.recite_now_other
                                     ReviewKind.EXTRA -> R.string.recite_now_extra
-                                    null -> when {
+                                    else -> when {
                                         choosing -> R.string.recite_hint_choose
                                         !recite.begun && recite.part != null -> R.string.recite_hint_go_on
                                         !recite.begun -> R.string.recite_hint_listening

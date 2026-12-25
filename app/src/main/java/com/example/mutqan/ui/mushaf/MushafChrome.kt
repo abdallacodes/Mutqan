@@ -1,5 +1,6 @@
 package com.example.mutqan.ui.mushaf
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -67,12 +68,16 @@ import com.example.mutqan.ui.components.GlassBackdrop
 import com.example.mutqan.ui.components.GlassLook
 import kotlinx.coroutines.flow.StateFlow
 
-/** One of the tools in the capsule at the bottom of the page: a word under an icon, and what a screen reader says. */
+/**
+ * One of the tools in the capsule at the bottom of the page: a word under an icon, and what a screen reader says. [lit]: it
+ * offers itself now, on a ground of this colour.
+ */
 internal class MushafTool(
     val icon: ImageVector,
     val label: String,
     val description: String,
     val active: Boolean,
+    val lit: Color? = null,
     val onClick: () -> Unit
 )
 
@@ -313,12 +318,19 @@ internal fun MushafToolCapsule(
 /** A tool with its name under its icon, or beside it when [compact]. */
 @Composable
 private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean, modifier: Modifier = Modifier) {
-    val tint = if (tool.active) accentOn(colors) else colors.ink
+    val accent = accentOn(colors)
+    val ground by animateColorAsState(tool.lit ?: Color.Transparent, label = "lit")
+    val tint = when {
+        tool.lit != null -> if (contrast(colors.ink, tool.lit) > contrast(colors.bg, tool.lit)) colors.ink else colors.bg
+        tool.active      -> accent
+        else             -> colors.ink
+    }
     if (compact) {
         Row(
             modifier = modifier
                 .heightIn(min = COMPACT_HEIGHT)
                 .clip(RoundedCornerShape(COMPACT_HEIGHT / 2))
+                .background(ground)
                 .clickable(role = Role.Button, onClick = tool.onClick)
                 .semantics { contentDescription = tool.description }
                 .padding(horizontal = 12.dp),
@@ -339,6 +351,7 @@ private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean,
         modifier = modifier
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(24.dp))
+            .background(ground)
             .clickable(role = Role.Button, onClick = tool.onClick)
             .semantics { contentDescription = tool.description }
             .padding(horizontal = 2.dp, vertical = 6.dp),
@@ -361,7 +374,8 @@ private fun ToolButton(tool: MushafTool, colors: MushafColors, compact: Boolean,
  * While the text is covered, a glass pill over the bottom of the page. One filled button leads it: to recite aloud, and
  * while the page listens, to end that ([onRecite] is null on a phone that cannot). Beside it are the [tools], or while it
  * listens one line, [status]: before it a sign that moves with the [voice], or a dot of the marks' colour when it speaks of
- * a [marked] place. [close] ends the covering and is always in the same place; the last button only tucks the bar away.
+ * a [marked] place. [close] ends the covering and is always in the same place, but while it listens [prompt] stands there: to
+ * close would lose the recitation, and it is ended first. The last button only tucks the bar away.
  * [compact] is for a screen held sideways: lower, and only as wide as it needs.
  */
 @Composable
@@ -370,6 +384,7 @@ internal fun MushafCoverBar(
     colors: MushafColors,
     tools: List<MushafTool>,
     close: MushafTool,
+    prompt: MushafTool,
     onTuck: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -435,7 +450,7 @@ internal fun MushafCoverBar(
             } else {
                 tools.forEach { ToolButton(it, colors, compact, if (compact) Modifier else Modifier.weight(1f)) }
             }
-            ToolButton(close, colors, compact, if (compact) Modifier else Modifier.weight(1f))
+            ToolButton(if (recite == RecitePhase.LISTENING) prompt else close, colors, compact, if (compact) Modifier else Modifier.weight(1f))
             IconButton(onClick = onTuck, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 44.dp)) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,

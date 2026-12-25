@@ -395,6 +395,7 @@ private fun HeardSheet(
 @Composable
 private fun NotedEntry(row: NotedRow, onGo: () -> Unit) {
     val since = when {
+        !row.noted.item.kind.isSlip -> null
         row.now == PlaceNow.CORRECTED -> stringResource(R.string.recite_corrected_since)
         row.noted.putRight -> stringResource(R.string.recite_put_right)
         else -> null

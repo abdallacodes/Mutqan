@@ -37,6 +37,9 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
     fun nextVerse(wordId: Int): IntRange =
         (ayahOf(wordId) + 1).let { if (it < firstWord.size - 1) firstWord[it]..lastOf(it) else IntRange.EMPTY }
 
+    /** The first id that is no word any more. */
+    val end: Int get() = firstWord.last()
+
     fun ayahOf(wordId: Int): Int {
         val i = firstWord.binarySearch(wordId, 1, firstWord.size)
         return if (i >= 0) i else -i - 2
@@ -88,7 +91,14 @@ enum class ReviewKind(val code: Int) {
     /** Something else was heard in its place. */
     OTHER(1),
     /** Something was added at it. */
-    EXTRA(2);
+    EXTRA(2),
+    /** The reader asked for it and was shown it. It is no mistake. */
+    PROMPTED(3),
+    /** The reader was silent for long before it, within a verse, and then found it by themselves. That is none either. */
+    PAUSED(4);
+
+    /** Something went wrong there. */
+    val isSlip: Boolean get() = this <= EXTRA
 
     companion object {
         fun of(code: Int): ReviewKind? = entries.firstOrNull { it.code == code }
@@ -201,6 +211,9 @@ sealed interface Heard {
  *
  * Many end with «صدق الله العظيم», wherever they stop. To the listener that is a wrong start of the next verse, which the
  * reader never began: it leaves no mark there.
+ *
+ * A reader who is stuck may ask for the next word ([prompt]). It is shown before it is said, and from then on it is not
+ * marked, whatever is said there: nothing about it comes from memory any more.
  */
 class ReciteTake private constructor(private val ids: WordIds, private val now: Now) {
 
@@ -229,7 +242,10 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val done: IntRange = IntRange.EMPTY,
         val past: Set<String> = emptySet(),
         /** The last word of the verse after which the reader closed with «صدق الله العظيم», 0 when they have not. */
-        val closed: Int = 0
+        val closed: Int = 0,
+        /** The words the reader asked for, the latest last, and those that were due when they had been silent for [LOST_MS]. */
+        val prompted: Set<Int> = emptySet(),
+        val waited: Set<Int> = emptySet()
     ) {
         /** The reader has gone on elsewhere, from [word] on. */
         fun moved(word: Int) = copy(moves = moves + 1, went = word)
@@ -311,6 +327,18 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     /** The first word they said there, the last time they did; 0 before. */
     val went: Int get() = now.went
 
+    /** The words shown to the reader because they asked, the latest last. */
+    val prompted: Set<Int> get() = now.prompted
+
+    /** The word due has been shown to the reader, and they have not said it yet. */
+    val isPrompted: Boolean get() = if (at == 0) prompted.isNotEmpty() else ids.after(at) in prompted
+
+    /** The reader has been silent for long in the middle of a verse: they may want to be told the next word. */
+    val isStuck: Boolean get() = at != 0 && !isPrompted && ids.after(at) in now.waited
+
+    /** The words the reader was silent before for long and then said by themselves. */
+    val paused: List<Int> get() = now.waited.filter { it in read && it !in prompted }
+
     /** The reader has said «صدق الله العظيم» and not gone on since. */
     val closed: Boolean get() = now.closed != 0
 
@@ -329,8 +357,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
                 // Two doubts within one gap are the one gap.
                 if (d.word <= (ends[d.kind] ?: 0)) continue
                 ends[d.kind] = end
+                val first = (d.word..end).firstOrNull { it !in prompted && !ids.isMarker(it) } ?: continue
                 // So much was not forgotten: the reader went on elsewhere, and left the order at its first word.
-                add(ReviewItem(d.kind, d.word, if (ids.count(d.word..end) > LEAP) d.word else end, d.certainty))
+                add(ReviewItem(d.kind, first, if (ids.count(first..end) > LEAP) first else end, d.certainty))
             }
         }
     }
@@ -353,7 +382,17 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     fun hear(heard: Heard): ReciteTake = when (heard) {
         is Heard.Place -> reach(heard)
         is Heard.Doubt -> doubt(heard)
-        is Heard.Time -> finished(heard).rested(heard).passed(heard).stood(heard)
+        is Heard.Time -> finished(heard).rested(heard).passed(heard).stood(heard).waited(heard)
+    }
+
+    /**
+     * The reader asks for the next word, which is [first] when nothing was heard yet. Each time they ask it is one more: the
+     * first that is not on the page yet.
+     */
+    fun prompt(first: Int): ReciteTake {
+        val word = generateSequence(if (at == 0) first else ids.after(at)) { ids.after(it) }
+            .first { it >= ids.end || it !in prompted && it !in read }
+        return if (word in 1 until ids.end) with(now.copy(prompted = prompted + word)) else this
     }
 
     /**
@@ -380,7 +419,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             Now(
                 read = read, doubts = now.doubts, stretch = stretch, earliest = now.earliest, at = word,
                 moves = now.moves, went = now.went, rest = Rest(), done = if (word == 0) IntRange.EMPTY else stretch..word,
-                past = now.past
+                past = now.past, prompted = prompted, waited = now.waited
             )
         )
     }
@@ -568,6 +607,13 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         return with(now.copy(doubts = now.doubts + changed.mapValues { (_, d) -> if (d.since == null) d.copy(since = time.ms) else d.copy(stood = true) }))
     }
 
+    /** Silent for long within a verse, the reader is looking for the word due. */
+    private fun waited(time: Heard.Time): ReciteTake {
+        if (time.quietMs < LOST_MS || at == 0 || now.closed != 0) return this
+        val due = ids.after(at)
+        return if (ids.isFirst(due) || due in now.waited) this else with(now.copy(waited = now.waited + due))
+    }
+
     /** A verse begins and is broken off for another, at [next]: its opening sounds had counted as read. */
     private fun unopened(read: Set<Int>, d: Doubted, next: Int): Set<Int> =
         if ((d.sure || d.own) && d.kind == ReviewKind.MISSED && d.word < next && cameTo(d.word)) read - (d.word until next) else read
@@ -611,6 +657,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         /** How long it must stand to be told and kept. A gap waits longer, for the listener to think better of its own doubt there. */
         const val SURE_MS = 2_000L
         const val GAP_MS = 2_500L
+        /** In 77 minutes of good recitation nobody was silent within a verse for more than 5.7 seconds. */
+        const val LOST_MS = 6_000L
         /** So far from a gap the listener's word is still about it. */
         const val BESIDE = 2
         /** So much voice without a new place is something else too. Slow reciters stay on one word for 3 seconds. */

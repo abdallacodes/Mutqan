@@ -160,7 +160,9 @@ private fun EndRow(place: EndPlace, playing: Boolean, actions: EndActions) {
                         text = stringResource(if (playing) R.string.recite_act_stop_verse else R.string.peek_act_listen),
                         onClick = { actions.onListen(place) }
                     )
-                    PaperLink(stringResource(R.string.recite_act_not_wrong), onClick = { actions.onSettle(place, false) }, soft = true)
+                    if (place.item.kind.isSlip) {
+                        PaperLink(stringResource(R.string.recite_act_not_wrong), onClick = { actions.onSettle(place, false) }, soft = true)
+                    }
                 }
             }
         }

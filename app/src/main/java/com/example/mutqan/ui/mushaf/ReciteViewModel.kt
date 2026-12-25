@@ -22,6 +22,7 @@ import com.example.mutqan.domain.recite.RecitePart
 import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
 import com.example.mutqan.domain.recite.ReviewItem
+import com.example.mutqan.domain.recite.ReviewKind
 import com.example.mutqan.domain.recite.VoiceMeter
 import com.example.mutqan.domain.recite.WordAt
 import com.example.mutqan.domain.recite.WordIds
@@ -72,9 +73,9 @@ data class ReciteEnd(
     /** Its pages have been logged as revised. */
     val logged: Boolean = false
 ) {
-    private val slips = places.filter { it.verdict != Verdict.RIGHT && (!it.isUnsure || it.verdict != null) }
-    val outcome: RecallOutcome get() = ReciteOutcome.suggested(slips.size, helped, pages.size)
-    val tags: Set<MistakeTag> get() = ReciteOutcome.tags(slips.map { it.item.kind })
+    private val counted = places.map { it to it.item.kind }.filter { (it, _) -> it.verdict != Verdict.RIGHT && (!it.isUnsure || it.verdict != null) }.map { it.second }
+    val outcome: RecallOutcome get() = ReciteOutcome.suggested(counted.count { it.isSlip }, helped, pages.size)
+    val tags: Set<MistakeTag> get() = ReciteOutcome.tags(counted)
     val openPlaces: Int get() = places.count { it.isOpen }
 
     fun with(place: EndPlace): ReciteEnd = copy(places = places.map { if (it.noted == place.noted) place else it })
@@ -114,17 +115,23 @@ data class ReciteUiState(
     val begun: Boolean get() = take != null && take.at > (part?.cue?.last ?: 0)
 
     /**
-     * The words shown: those heard, unless the page stays [covered], and those the reader is to go on from. At the end also those
-     * that were read right after all.
+     * The words shown: those heard, unless the page stays [covered], those the reader is to go on from, and those they asked for.
+     * At the end also those that were read right after all.
      */
     val shownWords: Set<Int> by lazy {
-        val cue = part?.cue ?: IntRange.EMPTY
+        val given = take?.prompted.orEmpty() + (part?.cue ?: IntRange.EMPTY)
         val right = if (listening) emptySet() else wordsOf(end?.places.orEmpty().filter { !it.isOpen })
-        if (covered) cue.toSet() else take?.shown.orEmpty() + cue + right
+        if (covered) given else take?.shown.orEmpty() + given + right
+    }
+
+    /** The words the reader asked for; at the end, those they have not recited by themselves since. */
+    val promptedWords: Set<Int> by lazy {
+        if (listening || end == null) take?.prompted.orEmpty()
+        else wordsOf(end.places.filter { it.item.kind == ReviewKind.PROMPTED && it.isOpen })
     }
 
     /** The words to mark on the page, and those of them that are not sure. What the reader has settled since is marked no more. */
-    val reviewWords: Set<Int> by lazy { if (listening || end == null) take?.reviewWords.orEmpty() else wordsOf(end.places.filter { it.isOpen && !it.noted.putRight }) }
+    val reviewWords: Set<Int> by lazy { if (listening || end == null) take?.reviewWords.orEmpty() else wordsOf(end.places.filter { it.item.kind.isSlip && it.isOpen && !it.noted.putRight }) }
     val unsureWords: Set<Int> by lazy {
         if (listening || end == null) take?.unsureWords.orEmpty() else wordsOf(end.places.filter { it.isUnsure && it.verdict == null })
     }
@@ -157,8 +164,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var run = 0
     /** The page the reader asked to go back to, until the listening has done so. */
     @Volatile private var backTo = 0
-    /** The surah the reader said is coming, likewise. */
+    /** The surah the reader said is coming, likewise; and that they asked for the next word. */
     @Volatile private var chosen = 0
+    @Volatile private var asked = false
 
     /**
      * One recitation while it goes on, from the verse [first] or the [part] asked for: [startedAt] by the clock, the rest
@@ -261,6 +269,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         on = true
         backTo = 0
         chosen = 0
+        asked = false
         this.manner = manner
         if (manner.knock) ReciteKnock.load(getApplication())
         _level.value = 0f
@@ -330,6 +339,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         chosen = surah
         _state.update { it.copy(expected = surah) }
     }
+
+    /** The reader is stuck, and asks for the next word. */
+    fun prompt() { if (_state.value.phase == RecitePhase.LISTENING) asked = true }
 
     /** Ends the recitation; what was still in doubt is decided first. */
     fun stop() { on = false }
@@ -414,6 +426,10 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                             _state.update { it.copy(take = take, page = back, left = null, latest = null) }
                         }
                     }
+                    if (asked) {
+                        asked = false
+                        take = prompted(of, take)
+                    }
                     recent.addLast(pcm)
                     if (recent.size > KEPT_PIECES) recent.removeFirst()
                     val before = take.at
@@ -449,6 +465,21 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             withContext(NonCancellable) { session.dispose() }
         }
         return stopped
+    }
+
+    /** Shows the next word, which may be the first of the next page. Before any is heard it is the one expected. */
+    private suspend fun prompted(of: Listening, before: ReciteTake): ReciteTake {
+        val surah = _state.value.expected
+        val first = of.part?.from
+            ?: of.ids.of(if (surah in of.begins) WordAt(surah, of.begins.getValue(surah), 1) else WordAt(of.first.surah, of.first.ayah, 1))
+        val take = before.prompt(first)
+        if (take === before) return before
+        of.take = take
+        of.log.follow(take)
+        of.lastWordAt = SystemClock.elapsedRealtime()
+        val page = withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.prompted.last())).firstOrNull()?.page }
+        _state.update { it.copy(take = take, page = page ?: it.page, latest = null) }
+        return take
     }
 
     private suspend fun session(surah: Int, fromAyah: Int): TilawaSession {
