@@ -189,4 +189,30 @@ class LeafTurnTest {
         assertEquals(expected.x, actual.x, 0.5f)
         assertEquals(expected.y, actual.y, 0.5f)
     }
+
+    @Test
+    fun `every page a turn can show is kept ready before it starts`() {
+        // One page: from any page, a turn (or a slide across the open book) to the next or the one before.
+        for (settled in 4..9) for (step in listOf(0.4f, -0.4f)) {
+            val shown = (0..20).filter { LeafTurn.partOf(it, settled + step, from = settled, landing = true) != null }
+            assertTrue("$shown from $settled", shown.all { LeafTurn.keptReady(it, settled, spread = false) })
+        }
+        // Two pages: from a spread to the next or the one before.
+        for (settled in listOf(4, 6, 8)) for (step in listOf(0.8f, -0.8f)) {
+            val shown = (0..20).filter {
+                LeafTurn.partOf(it, LeafTurn.spreadScroll(settled + step), from = settled, landing = true) != null
+            }
+            assertEquals("the leaf's two sides and a page under each", 4, shown.size)
+            assertTrue("$shown from $settled", shown.all { LeafTurn.keptReady(it, settled, spread = true) })
+        }
+    }
+
+    @Test
+    fun `a page the pager adds as a turn starts waits for its end`() {
+        assertTrue(!LeafTurn.keptReady(page = 8, settled = 5, spread = false))
+        assertTrue(!LeafTurn.keptReady(page = 2, settled = 5, spread = false))
+        // Two pages in view, 6 and 7: two more on each side.
+        assertTrue(LeafTurn.keptReady(page = 9, settled = 6, spread = true))
+        assertTrue(!LeafTurn.keptReady(page = 10, settled = 6, spread = true))
+    }
 }

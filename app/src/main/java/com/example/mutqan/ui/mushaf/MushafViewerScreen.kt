@@ -149,6 +149,7 @@ import com.example.mutqan.ui.components.QuickPeekTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.mutqan.data.MushafViewerState
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import com.example.mutqan.ui.components.PaperOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
@@ -700,22 +701,39 @@ fun MushafViewerScreen(
                 val zoom = remember(pagerState) { PageZoomState(coroutineScope) }
                 val zoomed by remember(zoom) { derivedStateOf { zoom.zoomed } }
 
-                LaunchedEffect(pagerState.currentPage) {
-                    val n = pagerState.currentPage
-                    // With two pages the pager is at a spread (the two-page book at an even pager page). The place stays
-                    // on the page it was on while that page is in view, so going back to one page goes back to it; it
-                    // once moved to the spread's right-hand page whenever the view changed.
-                    val spread = when {
-                        bookSpread      -> n / 2
-                        useSpreadLayout -> n
-                        else            -> -1
+                // The place the whole screen goes by (its title, marks, quarter and the rest). In the book it changes when
+                // the leaf has landed: halfway through the turn, where the pager counts itself on the next page, all of
+                // that was worked out again while the leaf was in the air. The pager is read here and not in composition,
+                // which would do the same.
+                LaunchedEffect(pagerState, paperTurn) {
+                    snapshotFlow { if (paperTurn) pagerState.settledPage else pagerState.currentPage }.collect { n ->
+                        // With two pages the pager is at a spread (the two-page book at an even pager page). The place stays
+                        // on the page it was on while that page is in view, so going back to one page goes back to it; it
+                        // once moved to the spread's right-hand page whenever the view changed.
+                        val spread = when {
+                            bookSpread      -> n / 2
+                            useSpreadLayout -> n
+                            else            -> -1
+                        }
+                        currentPage = when {
+                            spread < 0                         -> n + 1
+                            (currentPage - 1) / 2 == spread    -> currentPage
+                            else                               -> 2 * spread + 1
+                        }.coerceIn(1, TOTAL_PAGES)
                     }
-                    currentPage = when {
-                        spread < 0                         -> n + 1
-                        (currentPage - 1) / 2 == spread    -> currentPage
-                        else                               -> 2 * spread + 1
-                    }.coerceIn(1, TOTAL_PAGES)
-                    zoom.reset()
+                }
+                LaunchedEffect(pagerState, zoom) { snapshotFlow { pagerState.currentPage }.collect { zoom.reset() } }
+
+                // The glass of the bars keeps still while a leaf turns or the book moves under it, and looks through again
+                // once it rests (see GlassBackdrop.hold).
+                if (bookOn) LaunchedEffect(pagerState, backdrop) {
+                    try {
+                        snapshotFlow { pagerState.isScrollInProgress }.collectLatest { moving ->
+                            if (moving) backdrop.hold(density, LayoutDirection.Ltr) else backdrop.letGo()
+                        }
+                    } finally {
+                        backdrop.letGo()
+                    }
                 }
 
                 // In the book view the desk lies under all the pages and stays where it is: the book moves over it, and
@@ -771,7 +789,8 @@ fun MushafViewerScreen(
                                 // The two-page book: two pages side by side, and the pages of the next spread ready to turn.
                                 pageSize                = if (bookSpread) HalfPage else PageSize.Fill,
                                 reverseLayout           = true,
-                                beyondViewportPageCount = if (bookSpread) 2 else 1,
+                                // The book keeps every page a turn can show ready on both sides.
+                                beyondViewportPageCount = if (bookOn) LeafTurn.PAGES_READY else 1,
                                 flingBehavior           = when {
                                     bookSpread -> spreadFling
                                     paperTurn  -> PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = paperSettle)
@@ -821,9 +840,11 @@ fun MushafViewerScreen(
                                         modifier = if (paperTurn) {
                                             Modifier.leafTurn(
                                                 pagerState, pageIndex, { grip.floatValue }, paperLook,
-                                                book = bookOn, spread = bookSpread, drawBack = !fill
+                                                book = bookOn, spread = bookSpread, drawBack = !fill,
+                                                keepPicture = { !fill && !zoom.zoomed }
                                             )
-                                        } else Modifier
+                                        } else Modifier,
+                                        untilWanted = { if (paperTurn) pagerState.awaitWanted(pageIndex, bookSpread) }
                                     )
                                 }
                             }
@@ -1367,7 +1388,9 @@ private fun SinglePageView(
     onTap:    () -> Unit,
     modifier: Modifier = Modifier,
     /** How the page looks as a page of a book on a desk, or null to show the page alone, filling the screen. */
-    book:     BookLook? = null
+    book:     BookLook? = null,
+    /** Holds back loading the page's text (see MushafPageView). */
+    untilWanted: suspend () -> Unit = {}
 ) {
     val description = rememberPageDescription(quran, listOf(page))
     val toggleLabel = stringResource(R.string.mushaf_cd_toggle_bar)
@@ -1396,6 +1419,7 @@ private fun SinglePageView(
                     page     = page,
                     quran    = quran,
                     fonts    = fonts,
+                    untilWanted = untilWanted,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = if (boundOnLeft) MIDDLE_WIDTH else 0.dp, end = if (boundOnLeft) 0.dp else MIDDLE_WIDTH)
@@ -1562,7 +1586,8 @@ private fun PageImage(
     page:     Int,
     quran:    QuranRepository,
     fonts:    MushafFontManager,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    untilWanted: suspend () -> Unit = {}
 ) {
     val marks = LocalAyahMarks.current
 
@@ -1580,7 +1605,8 @@ private fun PageImage(
             onWordTap  = marks?.let { m -> { wordId, ayahId -> wordTap(m, wordId, ayahId) } },
             onWordLongPress = marks?.let { m -> { wordId, ayahId -> wordLongPress(m, wordId, ayahId) } },
             cover = marks?.cover,
-            quarterStarts = marks?.quarterStarts.orEmpty()
+            quarterStarts = marks?.quarterStarts.orEmpty(),
+            untilWanted = untilWanted
         )
         LocalPageRibbons.current[page]?.let { ribbon ->
             Icon(

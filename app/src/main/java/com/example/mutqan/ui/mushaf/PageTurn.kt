@@ -1,14 +1,16 @@
 package com.example.mutqan.ui.mushaf
 
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -19,12 +21,11 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.setFrom
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -101,6 +102,17 @@ internal object LeafTurn {
         val spread = floor(scroll / 2f)
         return 2f * spread + 1f + (scroll - 2f * spread) / 2f
     }
+
+    /**
+     * Whether pager page [page] is one of those kept ready (its text loaded, and drawn once as a picture) while the pager
+     * rests on [settled]: with [PAGES_READY] on each side of the page or [spread] in view, every page of a turn either
+     * way is ready before a finger takes the leaf.
+     */
+    fun keptReady(page: Int, settled: Int, spread: Boolean): Boolean =
+        page - settled in -PAGES_READY..(if (spread) PAGES_READY + 1 else PAGES_READY)
+
+    /** How many pages past those in view are kept ready on each side: a turn reaches two pages on and one back. */
+    const val PAGES_READY = 2
 
     /** Whether going from pager page [page] to the next turns a leaf (from an even page) rather than crossing the open book. */
     fun turnsLeafAfter(page: Int): Boolean = (page + 1) % 2 == 0
@@ -234,6 +246,14 @@ internal class PaperLook(val dark: Boolean, val page: Color = if (dark) Color(0x
  * sight, two pages side by side, and the leaf turns over it with the view staying where it is. Without [drawBack] the
  * one-page book does not draw back either (its page fills the width and runs on below the screen, so the middle of the
  * page, which the view would draw back toward, may be out of sight).
+ *
+ * A turn draws each page many times over in every frame (the leaf in [LeafCurve.STRIPS] strips, and all of it seen
+ * smaller as the view draws back), so it is drawn from a picture of the page: the page's text, tints, paper and shadows
+ * are drawn once, and again only when they change. As text it was the whole page set again for every strip, which a
+ * tablet with a weak chip could not keep up with. With [keepPicture] the pages around the one in view are kept as
+ * pictures at rest too, so a turn starts with all of them ready; without it (zoomed in, where a picture would look soft,
+ * or where the pages are larger than the screen and pictures of all of them would take much memory) a page is a picture
+ * only while it moves.
  */
 internal fun Modifier.leafTurn(
     state: PagerState,
@@ -242,7 +262,8 @@ internal fun Modifier.leafTurn(
     look: PaperLook,
     book: Boolean = false,
     spread: Boolean = false,
-    drawBack: Boolean = true
+    drawBack: Boolean = true,
+    keepPicture: () -> Boolean = { true }
 ): Modifier = this
     // The pages of a turn lie in the order of their parts, which depends on the way the turn goes.
     .layout { measurable, constraints ->
@@ -262,25 +283,20 @@ internal fun Modifier.leafTurn(
             else -> part.position * size.width
         }
     }
-    .drawWithCache {
-        // In the book view the leaf is drawn from a recording of its page, in thin strips each seen in perspective.
-        val leaf = obtainGraphicsLayer()
-        onDrawWithContent {
-            val part = state.partOf(page, book, spread)
-            if (part == null) {
-                drawContent()
-            } else {
-                val sheet = if (book) BookFrame.sheet(size.width, size.height, this) else Rect(Offset.Zero, size)
-                if (book && (part.role == LeafTurn.Role.FRONT || part.role == LeafTurn.Role.BACK)) {
-                    leaf.record {
-                        // Going back, the turn is drawn mirrored (see drawPart), so the page is mirrored once more here.
-                        if (part.backward) withTransform({ scale(-1f, 1f, pivot = center) }) { this@onDrawWithContent.drawContent() }
-                        else this@onDrawWithContent.drawContent()
-                    }
-                }
-                drawPart(part, grip(), look, sheet, book, leaf, spread, drawBack)
-            }
+    .drawWithContent {
+        val part = state.partOf(page, book, spread)
+        if (part == null) {
+            drawContent()
+        } else {
+            val sheet = if (book) BookFrame.sheet(size.width, size.height, this) else Rect(Offset.Zero, size)
+            drawPart(part, grip(), look, sheet, book, spread, drawBack)
         }
+    }
+    // The picture of the page: what drawContent() above draws, however many times.
+    .graphicsLayer {
+        val picture = if (state.isScrollInProgress && state.shows(page, book, spread)) true
+                      else keepPicture() && LeafTurn.keptReady(page, state.settledPage, spread)
+        compositingStrategy = if (picture) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }
 
 /**
@@ -294,9 +310,23 @@ private val PagerState.scroll: Float get() = currentPage + currentPageOffsetFrac
 private fun PagerState.partOf(page: Int, book: Boolean, spread: Boolean): LeafTurn.Part? =
     LeafTurn.partOf(page, if (spread) LeafTurn.spreadScroll(scroll) else scroll, settledPage, landing = book)
 
+/** Whether pager page [page] is on the screen now, in its place or as part of a turn. */
+private fun PagerState.shows(page: Int, book: Boolean, spread: Boolean): Boolean {
+    val at = page - scroll
+    return (at > -1f && at < (if (spread) 2f else 1f)) || partOf(page, book, spread) != null
+}
+
+/**
+ * Waits until the text of pager page [page] of the book is wanted: at once for the pages kept ready around the one at
+ * rest, and for one already on the screen. A page the pager adds at the far end as a turn starts waits for the turn to
+ * end, so that loading it and drawing it for the first time do not hold up the leaf.
+ */
+internal suspend fun PagerState.awaitWanted(page: Int, spread: Boolean) {
+    snapshotFlow { LeafTurn.keptReady(page, settledPage, spread) || shows(page, book = true, spread) }.first { it }
+}
+
 private fun ContentDrawScope.drawPart(
-    part: LeafTurn.Part, grip: Float, look: PaperLook, sheet: Rect, book: Boolean, leaf: GraphicsLayer, spread: Boolean,
-    drawBack: Boolean
+    part: LeafTurn.Part, grip: Float, look: PaperLook, sheet: Rect, book: Boolean, spread: Boolean, drawBack: Boolean
 ) {
     val w = size.width
     val h = size.height
@@ -318,7 +348,7 @@ private fun ContentDrawScope.drawPart(
             val plain: () -> Unit = { this@drawPart.drawContent() }
             val page = if (part.backward) mirrored else plain
             withTransform({ if (part.backward) scale(-1f, 1f, pivot = middle) }) {
-                if (book) drawLeaf3D(part, grip, look, sheet, leaf, page, fixed = spread, frame = frame)
+                if (book) drawLeaf3D(part, grip, look, sheet, page, fixed = spread, frame = frame)
                 else drawLeaf(part, grip, look, sheet, page)
             }
         }
@@ -410,11 +440,11 @@ internal object LeafCurve {
 private const val STRIP_OVERLAP = 1.5f
 
 /**
- * A page's share of a turn in the book view, the leaf lying in [sheet] (a left-hand page) before it turns. [leaf] holds
- * the recording of this page, for the leaf's two sides; [page] draws this page as it lies, for the pages under the leaf.
+ * A page's share of a turn in the book view, the leaf lying in [sheet] (a left-hand page) before it turns. [page] draws
+ * this page as it lies.
  */
 private fun DrawScope.drawLeaf3D(
-    part: LeafTurn.Part, grip: Float, look: PaperLook, sheet: Rect, leaf: GraphicsLayer, page: () -> Unit, fixed: Boolean, frame: Float
+    part: LeafTurn.Part, grip: Float, look: PaperLook, sheet: Rect, page: () -> Unit, fixed: Boolean, frame: Float
 ) {
     val w = size.width
     val t = part.progress
@@ -462,7 +492,7 @@ private fun DrawScope.drawLeaf3D(
         }
 
         LeafTurn.Role.FRONT, LeafTurn.Role.BACK ->
-            drawLeafStrips(t, grip, look, sheet, leaf, front = part.role == LeafTurn.Role.FRONT, left, frame)
+            drawLeafStrips(t, grip, look, sheet, page, front = part.role == LeafTurn.Role.FRONT, left, frame)
     }
 }
 
@@ -472,7 +502,7 @@ private fun DrawScope.drawLeaf3D(
  * bending over another is drawn over it; the front's strips are always nearer the binding than the back's.
  */
 private fun DrawScope.drawLeafStrips(
-    t: Float, grip: Float, look: PaperLook, sheet: Rect, leaf: GraphicsLayer, front: Boolean, left: Float, frame: Float
+    t: Float, grip: Float, look: PaperLook, sheet: Rect, page: () -> Unit, front: Boolean, left: Float, frame: Float
 ) {
     val w = size.width
     val h = size.height
@@ -524,7 +554,7 @@ private fun DrawScope.drawLeafStrips(
         val clipRight = if (front) near else far + reach
         withTransform({ transform(matrix) }) {
             clipRect(clipLeft, sheet.top, clipRight, sheet.bottom) {
-                drawLayer(leaf)
+                page()
                 if (darkness > 0.002f) drawRect(look.paperShade.copy(alpha = darkness))
             }
         }
