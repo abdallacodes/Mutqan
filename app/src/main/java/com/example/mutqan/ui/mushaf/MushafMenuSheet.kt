@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Light
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
@@ -86,6 +87,7 @@ fun MushafMenuSheet(
     onMarkMemorised: () -> Unit,
     /** Reciting aloud; null on a phone that cannot. */
     onRecite: (() -> Unit)?,
+    onReciteHistory: () -> Unit,
     onFillWidth: (Boolean) -> Unit,
     onRotate: (Boolean) -> Unit,
     onBookView: (Boolean) -> Unit,
@@ -115,6 +117,8 @@ fun MushafMenuSheet(
             Group(R.string.mushaf_menu_study) {
                 if (onRecite != null) {
                     ActionRow(Icons.Filled.Mic, stringResource(R.string.recite_title), onRecite)
+                    FolioDivider(inset = DIVIDER_INSET)
+                    ActionRow(Icons.AutoMirrored.Filled.FactCheck, stringResource(R.string.recite_history_open), onReciteHistory)
                     FolioDivider(inset = DIVIDER_INSET)
                 }
                 SwitchRow(Icons.Filled.Highlight, stringResource(R.string.mushaf_menu_group_ayahs), showGroupAyahs, onGroupAyahs)

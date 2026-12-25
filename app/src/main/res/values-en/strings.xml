@@ -1692,6 +1692,7 @@
     </plurals>
     <string name="recite_history_title">Recitation history</string>
     <string name="recite_history_desc">Your mistakes in each surah, and those you have corrected</string>
+    <string name="recite_mistakes_title">Mistakes in reciting aloud</string>
     <string name="recite_history_open">Recitation history and mistakes</string>
     <string name="recite_tab_open">Mistakes</string>
     <string name="recite_tab_corrected">Corrected</string>

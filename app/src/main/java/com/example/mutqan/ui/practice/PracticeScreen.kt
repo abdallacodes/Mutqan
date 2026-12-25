@@ -82,6 +82,7 @@ import com.example.mutqan.domain.Skill
 import com.example.mutqan.domain.SkillScore
 import com.example.mutqan.domain.StudyRepository
 import com.example.mutqan.domain.WhereQuestion
+import com.example.mutqan.domain.recite.RecitationsRepository
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.quran.MushafSpan
 import com.example.mutqan.quran.PaperLoading
@@ -167,6 +168,11 @@ class PracticeViewModel(
     val missed: StateFlow<List<Int>> = study.quizMissesSince(System.currentTimeMillis() - SKILL_WINDOW_MS)
         .map { misses -> misses.map { it.page } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** How many places marked while reciting aloud are still to be put right. */
+    val reciteMistakes: StateFlow<Int> = RecitationsRepository.create(appContext).mistakes()
+        .map { all -> all.count { !it.isCorrected } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _daily = MutableStateFlow<QuizQuestion?>(null)
 
@@ -261,6 +267,7 @@ fun PracticeScreen(
     val preview by viewModel.preview.collectAsState()
     val skills by viewModel.skills.collectAsState()
     val missed by viewModel.missed.collectAsState()
+    val reciteMistakes by viewModel.reciteMistakes.collectAsState()
     val daily by viewModel.daily.collectAsState()
     val gameBest by remember(context) { UserPreferencesRepository(context.applicationContext).lanternsMasteryBest }.collectAsState(initial = 0)
     val gameStars by remember(context) { UserPreferencesRepository(context.applicationContext).lanternsStars }.collectAsState(initial = emptyList())
@@ -342,8 +349,18 @@ fun PracticeScreen(
                 SkillRow(skill = skill, score = skills[skill], weakest = skill == weakest, onClick = { openSkill = skill })
             }
 
+            // The history of reciting aloud is among the tools until it has something to go over.
+            val reciteSuggested = canRecite && reciteMistakes > 0
+            if (reciteSuggested || missed.isNotEmpty()) SectionHead(stringResource(R.string.practice_section_suggested))
+            if (reciteSuggested) {
+                IndexRow(
+                    title = stringResource(R.string.recite_mistakes_title),
+                    description = pluralStringResource(R.plurals.recite_to_review, reciteMistakes, reciteMistakes),
+                    glyph = PageGlyphKind.WEAK,
+                    onClick = onOpenReciteHistory
+                )
+            }
             if (missed.isNotEmpty()) {
-                SectionHead(stringResource(R.string.practice_section_suggested))
                 IndexRow(
                     title = stringResource(R.string.practice_missed_title),
                     description = pluralStringResource(R.plurals.practice_missed_desc, missed.size, missed.size),
@@ -365,7 +382,7 @@ fun PracticeScreen(
                 glyph = PageGlyphKind.VAULT,
                 onClick = onOpenVault
             )
-            if (canRecite) {
+            if (canRecite && !reciteSuggested) {
                 IndexRow(
                     title = stringResource(R.string.recite_history_title),
                     description = stringResource(R.string.recite_history_desc),

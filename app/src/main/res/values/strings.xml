@@ -1954,6 +1954,7 @@
     </plurals>
     <string name="recite_history_title">سجل التسميع</string>
     <string name="recite_history_desc">أخطاؤك في كل سورة، وما صحّحتَه منها</string>
+    <string name="recite_mistakes_title">أخطاء التسميع بالصوت</string>
     <string name="recite_history_open">سجل التسميع والأخطاء</string>
     <string name="recite_tab_open">الأخطاء</string>
     <string name="recite_tab_corrected">صحّحتَها</string>

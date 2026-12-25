@@ -1315,6 +1315,7 @@ fun MushafViewerScreen(
                 }
             },
             onRecite = if (canRecite) ({ menuOpen = false; showReciteSheet = true }) else null,
+            onReciteHistory = { menuOpen = false; onOpenReciteHistory() },
             onFillWidth = { fillWidth = it },
             onRotate = { coroutineScope.launch { prefs.setMushafRotate(it) } },
             onBookView = { coroutineScope.launch { prefs.setMushafBookView(it) } },
