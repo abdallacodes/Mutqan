@@ -1669,6 +1669,7 @@
     <string name="recite_hint_cover">Tap the microphone and recite, or tap a verse to reveal it</string>
     <string name="recite_hint_listening">Start at any verse on the page</string>
     <string name="recite_hint_stop">Tap the square when you finish</string>
+    <string name="recite_hold_to_reveal">To see a verse, press and hold it</string>
     <string name="recite_hint_review">Tap here to see them listed</string>
     <string name="recite_now_missed">The coloured place was not heard</string>
     <string name="recite_now_other">Look again at the coloured word</string>

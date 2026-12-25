@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.mutqan.quran.PageCover
 import com.example.mutqan.quran.PartialReveal
@@ -165,6 +166,7 @@ import kotlinx.coroutines.flow.first
 import com.example.mutqan.ui.components.PaperOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import com.example.mutqan.ui.components.PeekAction
+import com.example.mutqan.ui.components.rememberHaptics
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
@@ -200,6 +202,8 @@ private class AyahMarks(
     /** What is shown while the text is covered for reciting (verses whole or in part); null when it is not covered. */
     val cover: PageCover? = null,
     val onReveal: (ayahId: Int) -> Unit = {},
+    /** A press held on a covered verse; true when it did something. */
+    val onHoldCovered: (ayahId: Int) -> Boolean = { false },
     /** Ids of the words that open a hizb quarter. */
     val quarterStarts: Set<Int> = emptySet(),
     /**
@@ -450,6 +454,28 @@ fun MushafViewerScreen(
         Toast.makeText(context, if (why == ReciteStop.FAILED) reciteFailed else reciteQuiet, Toast.LENGTH_LONG).show()
         reciter.toldWhy()
     }
+    // While it listens the page uncovers by the voice alone: a finger that rests on it or moves it would otherwise show a
+    // verse not yet recited. A tap says how to uncover one on purpose, which is to hold it.
+    var touches by remember { mutableIntStateOf(0) }
+    var barSaysHold by remember { mutableStateOf(false) }
+    LaunchedEffect(touches) {
+        if (touches == 0) return@LaunchedEffect
+        barSaysHold = true
+        delay(HOLD_HINT_MS)
+        barSaysHold = false
+    }
+    val holdToReveal = stringResource(R.string.recite_hold_to_reveal)
+    val haptics = rememberHaptics()
+    fun revealHeld(ayahId: Int): Boolean {
+        if (!recite.listening || ayahId in revealed) return false
+        revealed = revealed + ayahId
+        haptics.confirm()
+        return true
+    }
+    fun touchedWhileListening() {
+        if (coverBarsHidden && !showHeader) Toast.makeText(context, holdToReveal, Toast.LENGTH_SHORT).show()
+        touches++
+    }
     fun revealTap(ayahId: Int) {
         // A verse that is shown whole is covered again by a tap, whichever way it was shown.
         if (!revealSteps || ayahId in revealed) {
@@ -588,7 +614,8 @@ fun MushafViewerScreen(
                 reviewWords = recite.take?.reviewWords.orEmpty(),
                 reviewTint = MushafReviewTint
             ) else null,
-            onReveal = { ayahId -> revealTap(ayahId) },
+            onReveal = { ayahId -> if (recite.listening) touchedWhileListening() else revealTap(ayahId) },
+            onHoldCovered = { ayahId -> revealHeld(ayahId) },
             quarterStarts = quarterStarts,
             backdrop = subjectTints
         )
@@ -1077,6 +1104,7 @@ fun MushafViewerScreen(
                     colors     = colors,
                     hint       = stringResource(
                         when {
+                            recite.listening && barSaysHold -> R.string.recite_hold_to_reveal
                             recite.listening -> when (recite.latest?.kind) {
                                 ReviewKind.MISSED -> R.string.recite_now_missed
                                 ReviewKind.OTHER -> R.string.recite_now_other
@@ -1682,6 +1710,9 @@ private fun pagesHeightToFill(width: Int, book: Boolean, bookSpread: Boolean, tw
         }
     }
 
+/** How long the bar says how to uncover a verse on purpose, after a tap that did not. */
+private const val HOLD_HINT_MS = 4_000L
+
 private val SPINE_WIDTH = 0.5.dp
 private val SPREAD_NUMBERS_HEIGHT = 30.dp
 private val GUTTER_WIDTH = 28.dp
@@ -1764,9 +1795,12 @@ private fun wordTap(marks: AyahMarks, wordId: Int, ayahId: Int): Boolean {
     return true
 }
 
-/** A press held on a word opens the verse sheet, except while the text is covered (the sheet would show the verse). */
+/**
+ * A press held on a word opens the verse sheet, except while the text is covered (the sheet would show the verse): there it
+ * uncovers the verse while the user recites, when a tap does not.
+ */
 private fun wordLongPress(marks: AyahMarks, wordId: Int, ayahId: Int): Boolean {
-    if (marks.cover != null) return false
+    if (marks.cover != null) return marks.onHoldCovered(ayahId)
     marks.onLongPress(wordId, ayahId)
     return true
 }

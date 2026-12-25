@@ -1927,6 +1927,7 @@
     <string name="recite_hint_cover">اضغط على الميكروفون وسمِّع، أو على آية لإظهارها</string>
     <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
     <string name="recite_hint_stop">اضغط على المربع حين تنتهي</string>
+    <string name="recite_hold_to_reveal">لتظهر الآية اضغط عليها مطولًا</string>
     <string name="recite_hint_review">اضغط هنا لرؤيتها مجموعة</string>
     <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>
     <string name="recite_now_other">راجع الكلمة الملوّنة</string>
