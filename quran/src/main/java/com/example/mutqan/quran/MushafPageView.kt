@@ -52,14 +52,18 @@ import androidx.compose.ui.graphics.luminance
  * Covers the words of a page for reciting from memory: every ayah is drawn as grey bars in place of its words
  * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it, or the word itself is
  * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
- * with [reviewTint], whether shown or still covered.
+ * with [reviewTint], whether shown or still covered. A page recited without uncovering anything has its place shown on the
+ * bars: those of [saidWords] take the colour [placeTint], and the bar of [hereWord], the word reached, stands out.
  */
 class PageCover(
     val revealedAyahs: Set<Int>,
     val partial: Map<Int, PartialReveal> = emptyMap(),
     val shownWords: Set<Int> = emptySet(),
     val reviewWords: Set<Int> = emptySet(),
-    val reviewTint: Color = Color.Transparent
+    val reviewTint: Color = Color.Transparent,
+    val saidWords: Set<Int> = emptySet(),
+    val hereWord: Int = 0,
+    val placeTint: Color = Color.Transparent
 ) {
     /** Whether the word [wordId] of ayah [ayahId] is drawn as a bar instead of its glyph. */
     fun hides(ayahId: Int, wordId: Int): Boolean {
@@ -351,10 +355,16 @@ private fun PageCanvas(
             for (placed in g.lines) {
                 for (word in placed.words) {
                     if (!cover.hides(word.ayahId, word.wordId)) continue
+                    val here = word.wordId == cover.hereWord
+                    val tall = g.lineHeight * if (here) HERE_BAR else COVER_BAR
                     drawRoundRect(
-                        color        = bar,
-                        topLeft      = Offset(word.x, placed.centerY - g.lineHeight * 0.17f),
-                        size         = Size(word.width, g.lineHeight * 0.34f),
+                        color        = when {
+                            here                           -> cover.placeTint
+                            word.wordId in cover.saidWords -> cover.placeTint.copy(alpha = SAID_BAR_ALPHA)
+                            else                           -> bar
+                        },
+                        topLeft      = Offset(word.x, placed.centerY - tall / 2f),
+                        size         = Size(word.width, tall),
                         cornerRadius = CornerRadius(g.lineHeight * 0.1f)
                     )
                 }
@@ -370,6 +380,11 @@ private const val JUZ = 30
 /** How tall the ink of the running head's calligraphy is, and of the basmallah, in lines. */
 private const val RAIL_INK = 0.58f
 private const val BASMALLAH_INK = 0.65f
+
+/** The bar over a covered word, and over the one reached in a recitation, in lines; and how strong those already said are. */
+private const val COVER_BAR = 0.34f
+private const val HERE_BAR = 0.62f
+private const val SAID_BAR_ALPHA = 0.45f
 
 // The pointed panel in the banner, in 1/1024 em of the banner's font: 762 high and about 3400 wide where it is level.
 private const val PANEL_HEIGHT = 762f

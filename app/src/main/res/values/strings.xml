@@ -1910,6 +1910,10 @@
     <string name="recite_private">يعمل كله على جهازك: لا يُحفظ صوتك ولا يُرسل إلى أي مكان.</string>
     <string name="recite_limits">قد يخطئ في السماع، ولا يغني عن التسميع على شيخ.</string>
     <string name="recite_download_once">يُنزَّل مرة واحدة، ثم يعمل دون إنترنت.</string>
+    <string name="recite_mode_show">تظهر الكلمات</string>
+    <string name="recite_mode_show_hint">تنكشف كل كلمة حين تقرؤها</string>
+    <string name="recite_mode_cover">تبقى الصفحة مغطاة</string>
+    <string name="recite_mode_cover_hint">كالتسميع دون مصحف: ترى أين وصلت وما يحتاج إلى مراجعة، ولا تنكشف كلمة</string>
     <string name="recite_buzz">الاهتزاز عند موضع المراجعة</string>
     <string name="recite_buzz_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>

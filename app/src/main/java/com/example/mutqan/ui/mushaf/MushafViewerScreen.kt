@@ -420,6 +420,7 @@ fun MushafViewerScreen(
     val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val reciteEngine by ReciteEngine.state.collectAsState()
     val reciteBuzz by prefs.reciteBuzz.collectAsState(initial = true)
+    val reciteCovered by prefs.reciteCovered.collectAsState(initial = false)
     var showReciteSheet by remember { mutableStateOf(false) }
     if (coverOn && canRecite) KeepReciteEngineReady()
     fun beginReciting() {
@@ -429,7 +430,7 @@ fun MushafViewerScreen(
         showHeader = false
         coverBarsHidden = false
         coverAgain()
-        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, buzz = reciteBuzz)
+        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteCovered, reciteBuzz)
     }
     val micNeeded = stringResource(R.string.recite_mic_needed)
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -590,7 +591,8 @@ fun MushafViewerScreen(
         trail = moved
         moved.places.getOrNull(moved.at)?.let { goToPlace(it) }
     }
-    val marks = remember(groupAyahs, savedPassages, showGroupAyahs, subjectTints, peekAyahId, coverOn, revealed, partial, recite.take, quarterStarts, playback.ayahId, spotlight) {
+    val placeTint = accentOn(colors)
+    val marks = remember(groupAyahs, savedPassages, showGroupAyahs, subjectTints, peekAyahId, coverOn, revealed, partial, recite.take, recite.covered, recite.listening, placeTint, quarterStarts, playback.ayahId, spotlight) {
         // The subjects go first: every other mark (groups, saved, the verse sounding, the one chosen) is drawn over them.
         val tints = HashMap<Int, Color>(subjectTints)
         if (showGroupAyahs) {
@@ -610,9 +612,12 @@ fun MushafViewerScreen(
             cover = if (coverOn) PageCover(
                 revealedAyahs = revealed,
                 partial = partial,
-                shownWords = recite.take?.read.orEmpty(),
+                shownWords = if (recite.covered) emptySet() else recite.take?.read.orEmpty(),
                 reviewWords = recite.take?.reviewWords.orEmpty(),
-                reviewTint = MushafReviewTint
+                reviewTint = MushafReviewTint,
+                saidWords = if (recite.covered) recite.take?.read.orEmpty() else emptySet(),
+                hereWord = if (recite.covered && recite.listening) recite.take?.at ?: 0 else 0,
+                placeTint = placeTint
             ) else null,
             onReveal = { ayahId -> if (recite.listening) touchedWhileListening() else revealTap(ayahId) },
             onHoldCovered = { ayahId -> revealHeld(ayahId) },
@@ -1258,6 +1263,8 @@ fun MushafViewerScreen(
         ReciteSheet(
             engine = reciteEngine,
             filesHere = remember(reciteEngine) { ReciteFiles.areHere(context) },
+            covered = reciteCovered,
+            onCovered = { coroutineScope.launch { prefs.setReciteCovered(it) } },
             buzz = reciteBuzz,
             onBuzz = { on ->
                 coroutineScope.launch { prefs.setReciteBuzz(on) }

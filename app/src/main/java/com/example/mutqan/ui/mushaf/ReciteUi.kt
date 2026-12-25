@@ -52,6 +52,7 @@ import com.example.mutqan.quran.QuranWord
 import com.example.mutqan.ui.components.FolioSheetInsets
 import com.example.mutqan.ui.components.Hairline
 import com.example.mutqan.ui.components.MushafText
+import com.example.mutqan.ui.components.PaperChoice
 import com.example.mutqan.ui.components.PaperLink
 import com.example.mutqan.ui.components.PaperProgress
 import com.example.mutqan.ui.components.PaperSpace
@@ -62,11 +63,13 @@ import kotlinx.coroutines.withContext
 
 private fun megabytes(bytes: Long): Int = ((bytes + 500_000) / 1_000_000).toInt()
 
-/** Reciting aloud: what it does, its one download, and whether the phone buzzes at a word to look at again. */
+/** Reciting aloud: what it does and its one download; once that is here, what the page shows and whether the phone buzzes. */
 @Composable
 internal fun ReciteSheet(
     engine: ReciteEngine.State,
     filesHere: Boolean,
+    covered: Boolean,
+    onCovered: (Boolean) -> Unit,
     buzz: Boolean,
     onBuzz: (Boolean) -> Unit,
     onDownload: () -> Unit,
@@ -88,17 +91,34 @@ internal fun ReciteSheet(
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Text(
-                text = stringResource(R.string.recite_what),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Fact(Icons.Filled.Lock, stringResource(R.string.recite_private))
-                Fact(Icons.Filled.Info, stringResource(R.string.recite_limits))
-                if (!filesHere) Fact(Icons.Filled.Download, stringResource(R.string.recite_download_once))
+            if (filesHere) {
+                Column {
+                    PaperChoice(
+                        title = stringResource(R.string.recite_mode_show),
+                        description = stringResource(R.string.recite_mode_show_hint),
+                        selected = !covered,
+                        onClick = { onCovered(false) }
+                    )
+                    PaperChoice(
+                        title = stringResource(R.string.recite_mode_cover),
+                        description = stringResource(R.string.recite_mode_cover_hint),
+                        selected = covered,
+                        onClick = { onCovered(true) }
+                    )
+                }
+                BuzzSwitch(buzz, onBuzz)
+            } else {
+                Text(
+                    text = stringResource(R.string.recite_what),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Fact(Icons.Filled.Lock, stringResource(R.string.recite_private))
+                    Fact(Icons.Filled.Info, stringResource(R.string.recite_limits))
+                    Fact(Icons.Filled.Download, stringResource(R.string.recite_download_once))
+                }
             }
-            BuzzSwitch(buzz, onBuzz)
             val total = megabytes(ReciteFiles.totalBytes)
             when {
                 engine is ReciteEngine.State.Downloading -> {

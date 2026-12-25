@@ -42,6 +42,8 @@ data class ReciteUiState(
     val phase: RecitePhase = RecitePhase.OFF,
     /** What has been heard; it stays on the page after the recitation, until it is covered again. */
     val take: ReciteTake? = null,
+    /** The page stays covered: it shows the place reached and what to look at again, and no word. */
+    val covered: Boolean = false,
     /** The Mushaf page of the word reached, 0 before any. */
     val page: Int = 0,
     /** The latest thing to look at again, told as the recitation goes on. */
@@ -69,13 +71,16 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
 
-    /** Listens from the page [page] on. [buzz]: the phone buzzes at a wrong word, as soon as the next one begins. */
-    fun start(page: Int, buzz: Boolean) {
+    /**
+     * Listens from the page [page] on. [covered]: no word is shown as it is said. [buzz]: the phone buzzes at a wrong word,
+     * as soon as the next one begins.
+     */
+    fun start(page: Int, covered: Boolean, buzz: Boolean) {
         if (job?.isActive == true) return
         on = true
         buzzes = buzz
         val mine = ++run
-        _state.value = ReciteUiState(phase = RecitePhase.STARTING)
+        _state.value = ReciteUiState(phase = RecitePhase.STARTING, covered = covered)
         job = viewModelScope.launch {
             var stopped: ReciteStop? = null
             try {
