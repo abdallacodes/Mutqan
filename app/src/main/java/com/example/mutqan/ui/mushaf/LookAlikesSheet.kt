@@ -70,6 +70,13 @@ private class LookAlikes(val mine: List<AlikeLine>, val ready: List<AlikeLine>, 
     val alikeCount: Int get() = mine.size + ready.size
 }
 
+/** Whether verse [b] is like [a]: beside it in one of the reader's groups ([groups] of [a]), in the ready list, or with a phrase of it. */
+internal suspend fun areAlike(context: Context, a: Int, b: Int, groups: List<AyahGroup>): Boolean = withContext(Dispatchers.IO) {
+    groups.any { group -> group.others.any { it.id == b } } ||
+        SimilarLibrary.load(context).similarTo(a).any { it.ayahId == b } ||
+        Phrases.get(context).phrasesOf(a).any { phrase -> phrase.others.any { it.ayahId == b } }
+}
+
 /** The phrase index, built once a run (a few hundred phrases). */
 private object Phrases {
     @Volatile

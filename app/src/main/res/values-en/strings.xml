@@ -1678,6 +1678,7 @@
     <string name="recite_no_place">Your voice is heard, but not yet where you are. Say the verse again from its start.</string>
     <string name="recite_hold_to_reveal">To see a verse, press and hold it</string>
     <string name="recite_tap_to_cover">Tap it to cover it again</string>
+    <string name="recite_mixed_up">You went on in %1$s %2$d, which is like %3$s %4$d</string>
     <string name="recite_now_missed">The coloured place was not heard</string>
     <string name="recite_now_other">Look again at the coloured word</string>
     <string name="recite_now_extra">A word may have been added at the coloured place</string>

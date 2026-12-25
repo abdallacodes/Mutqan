@@ -298,6 +298,24 @@ class ReciteTakeTest {
     }
 
     @Test
+    fun `the two verses a reader mixed up are the one due or left, and the one they went on in`() {
+        assertEquals("in the middle of one", listOf(3 to 6), ids.mixUps(left = 9, went = 25))
+        assertEquals("the one due first", listOf(4 to 6, 3 to 5, 3 to 6), ids.mixUps(left = 11, went = 23))
+        assertEquals("into the middle of another", listOf(4 to 6, 3 to 6), ids.mixUps(left = 11, went = 24))
+        assertEquals("within one verse there is nothing to mix up", emptyList<Pair<Int, Int>>(), ids.mixUps(left = 20, went = 18))
+        assertEquals("after the last verse nothing is due", listOf(6 to 1), ids.mixUps(left = 26, went = 1))
+    }
+
+    @Test
+    fun `the first word said elsewhere is kept, whether that place was recited before or not`() {
+        val elsewhere = take(place(2, 4, 1, 4), Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2)))
+        assertEquals(1, elsewhere.went)
+        val back = elsewhere.hear(place(2, 4, 1, 4))
+        assertEquals(23, back.went)
+        assertEquals("going on is no move", 23, back.hear(place(2, 4, 1, 4)).went)
+    }
+
+    @Test
     fun `back where the reader was, the next word shows at once and what was said elsewhere stays`() {
         val elsewhere = Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 2))
         val away = take(place(2, 2, 1, 3), elsewhere)

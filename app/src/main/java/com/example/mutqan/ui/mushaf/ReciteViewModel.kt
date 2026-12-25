@@ -43,6 +43,9 @@ enum class RecitePhase { OFF, STARTING, LISTENING }
 /** Why listening stopped by itself. */
 enum class ReciteStop { QUIET, FAILED }
 
+/** Where the reader was when their voice went on elsewhere, and which two verses they may have [mixUps] of, the likeliest first. */
+data class Left(val place: Place, val mixUps: List<Pair<Int, Int>>)
+
 data class ReciteUiState(
     val phase: RecitePhase = RecitePhase.OFF,
     /** What has been heard; it stays on the page after the recitation, until it is covered again. */
@@ -52,7 +55,7 @@ data class ReciteUiState(
     /** The Mushaf page of the word reached, 0 before any. */
     val page: Int = 0,
     /** Where the reader was when their voice took the page to one that does not follow; null when they went on in order. */
-    val left: Place? = null,
+    val left: Left? = null,
     /** The latest thing to look at again, told as the recitation goes on. */
     val latest: ReviewItem? = null,
     /** While it listens: whether the reader is heard, and followed. */
@@ -280,8 +283,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             val from = if (it.page == 0) of.startPage else it.page
             val left = when {
                 page == null || page == from -> it.left
-                take.moves != before.moves -> Place(from, if (before.at == 0) 0 else of.ids.ayahOf(before.at))
-                else -> null
+                take.moves == before.moves -> null
+                before.at == 0 -> Left(Place(from), emptyList())
+                else -> Left(Place(from, of.ids.ayahOf(before.at)), of.ids.mixUps(before.at, take.went))
             }
             it.copy(take = take, page = page ?: it.page, left = left, latest = latest)
         }

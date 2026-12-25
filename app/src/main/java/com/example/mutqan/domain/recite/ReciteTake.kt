@@ -57,6 +57,23 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
     /** How many words, number markers left out. */
     fun count(words: IntRange): Int = words.count { !isMarker(it) }
 
+    /**
+     * Which two verses a reader may have mixed up who said the word [left] and went on elsewhere from the word [went]; the
+     * likeliest first. They began the verse due as another begins, or went on after a verse as another like it goes on, or
+     * left the one for the other within it.
+     */
+    fun mixUps(left: Int, went: Int): List<Pair<Int, Int>> {
+        val here = ayahOf(left)
+        val there = ayahOf(went)
+        return buildList {
+            if (left == lastOf(here)) {
+                if (!nextVerse(left).isEmpty()) add(here + 1 to there)
+                if (isFirst(went) && there > 1) add(here to there - 1)
+            }
+            add(here to there)
+        }.filter { (a, b) -> a != b }
+    }
+
     private companion object {
         const val SURAHS = 114
     }
@@ -182,13 +199,17 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val saying: Int = 0,
         val sayingSince: Long? = null,
         val moves: Int = 0,
+        val went: Int = 0,
         /** Not null just after going back; what had been said there before; and the listener's doubts that came of going back. */
         val rest: Rest? = null,
         val done: IntRange = IntRange.EMPTY,
         val past: Set<String> = emptySet(),
         /** The last word of the verse after which the reader closed with «صدق الله العظيم», 0 when they have not. */
         val closed: Int = 0
-    )
+    ) {
+        /** The reader has gone on elsewhere, from [word] on. */
+        fun moved(word: Int) = copy(moves = moves + 1, went = word)
+    }
 
     /**
      * After going back, the voice may still be ending what it said elsewhere. Until it has stopped ([quiet]) and begins
@@ -227,6 +248,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** How many times the reader went on elsewhere: not the next word, nor a little ahead of it. */
     val moves: Int get() = now.moves
+
+    /** The first word they said there, the last time they did; 0 before. */
+    val went: Int get() = now.went
 
     /** The reader has said «صدق الله العظيم» and not gone on since. */
     val closed: Boolean get() = now.closed != 0
@@ -278,7 +302,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         return with(
             Now(
                 read = read, doubts = now.doubts, stretch = stretch, earliest = now.earliest, at = word,
-                moves = now.moves, rest = Rest(), done = if (word == 0) IntRange.EMPTY else stretch..word, past = now.past
+                moves = now.moves, went = now.went, rest = Rest(), done = if (word == 0) IntRange.EMPTY else stretch..word,
+                past = now.past
             )
         )
     }
@@ -329,12 +354,12 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null,
             saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying }
         )
-        if (inOrder) return with(on.copy(read = kept + (from..end), moves = now.moves + if (apart) 1 else 0))
+        if (inOrder) return with((if (apart) on.moved(from) else on).copy(read = kept + (from..end)))
         val shown = now.doubts.values.fold(kept) { shown, d -> if (d.word >= now.stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
         val noted = if (gap == 0) now.doubts
         else now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = true, own = true))
-        return with(on.copy(read = shown + (from..end), doubts = noted, stretch = from, moves = now.moves + if (gap == 0) 1 else 0))
+        return with((if (gap == 0) on.moved(from) else on).copy(read = shown + (from..end), doubts = noted, stretch = from))
     }
 
     private fun fitOf(start: Int, to: Int, share: Double): Fit {

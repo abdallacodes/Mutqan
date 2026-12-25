@@ -679,10 +679,18 @@ fun MushafViewerScreen(
     LaunchedEffect(recite.page) {
         if (!recite.listening || recite.page == 0 || pageInView(recite.page)) return@LaunchedEffect
         recite.left?.let {
-            trail = trail.jump(it, Place(recite.page))
+            trail = trail.jump(it.place, Place(recite.page))
             trailOpen = true
         }
         jumpTarget = recite.page
+    }
+    // Where a verse like the one meant took the reader elsewhere, the two are named for a while.
+    var mixedUp by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var alikesOf by remember { mutableStateOf<QuickPeekTarget?>(null) }
+    LaunchedEffect(recite.left) {
+        mixedUp = recite.left?.mixUps?.firstOrNull { (a, b) -> areAlike(context, a, b, viewModel.groupsOfAyah(a)) }
+        delay(MIXED_UP_MS)
+        mixedUp = null
     }
     // The verse come back to is tinted until the recitation goes on.
     LaunchedEffect(recite.take?.wordsRead) { if (recite.listening) spotlight = 0 }
@@ -1137,6 +1145,18 @@ fun MushafViewerScreen(
                 Hearing.NO_PLACE -> R.string.recite_no_place
             }
             if (heard != null) MushafNotice(backdrop, colors, stringResource(heard), modifier = Modifier.padding(bottom = 8.dp))
+            mixedUp?.takeIf { recite.listening }?.let { (meant, said) ->
+                val index = quran.ayahIndex
+                MushafNotice(
+                    backdrop, colors,
+                    stringResource(
+                        R.string.recite_mixed_up,
+                        SurahData.nameOf(index.surahOf(said)), index.ayahOf(said), SurahData.nameOf(index.surahOf(meant)), index.ayahOf(meant)
+                    ),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    onClick = { alikesOf = QuickPeekTarget(meant, index.surahOf(meant), index.ayahOf(meant), index.firstPageOf(meant)) }
+                )
+            }
             // The bars are away while the text is covered: one small button brings back the cover bar.
             if (coverOn && !coverBarShown) {
                 MushafGlass(backdrop, colors, CircleShape, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp)) {
@@ -1403,6 +1423,19 @@ fun MushafViewerScreen(
             },
             onHistory = { reciter.showEnd(false); onOpenReciteHistory() },
             onDismiss = { reciter.showEnd(false) }
+        )
+    }
+
+    alikesOf?.let { target ->
+        val groups by produceState(emptyList<AyahGroup>(), target.verseId) { value = viewModel.groupsOfAyah(target.verseId) }
+        LookAlikesSheet(
+            target = target,
+            groups = groups,
+            onGo = { ayahId ->
+                alikesOf = null
+                jumpTo(hereNow(), Place(quran.ayahIndex.firstPageOf(ayahId), ayahId))
+            },
+            onDismiss = { alikesOf = null }
         )
     }
 
@@ -1834,6 +1867,9 @@ private fun pagesHeightToFill(width: Int, book: Boolean, bookSpread: Boolean, tw
 
 /** How long the bar says how to uncover a verse on purpose, after a tap that did not. */
 private const val HOLD_HINT_MS = 4_000L
+
+/** How long the two verses mixed up are named: whoever recites from memory looks at the phone only now and then. */
+private const val MIXED_UP_MS = 20_000L
 /** How long the bar says how to show a verse once the page is covered. */
 private const val COVER_HINT_MS = 6_000L
 
