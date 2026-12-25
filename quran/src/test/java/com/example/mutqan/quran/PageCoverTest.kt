@@ -53,4 +53,13 @@ class PageCoverTest {
     fun `words with no ayah are never hidden`() {
         assertEquals(false, cover().hides(0, 5))
     }
+
+    @Test
+    fun `a word heard is shown by itself, and one to look at again stays covered until it is`() {
+        val c = PageCover(emptySet(), shownWords = setOf(first, first + 2), reviewWords = setOf(first + 1))
+        assertFalse(c.hides(7, first))
+        assertTrue(c.hides(7, first + 1))
+        assertFalse(c.hides(7, first + 2))
+        assertTrue(c.hides(7, last))
+    }
 }

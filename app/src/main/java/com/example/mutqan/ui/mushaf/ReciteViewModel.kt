@@ -1,0 +1,228 @@
+package com.example.mutqan.ui.mushaf
+
+import android.app.Application
+import android.os.SystemClock
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.mutqan.domain.recite.Heard
+import com.example.mutqan.domain.recite.ReciteEngine
+import com.example.mutqan.domain.recite.ReciteSound
+import com.example.mutqan.domain.recite.ReciteTake
+import com.example.mutqan.domain.recite.ReviewItem
+import com.example.mutqan.domain.recite.ReviewKind
+import com.example.mutqan.domain.recite.WordAt
+import com.example.mutqan.domain.recite.WordIds
+import com.example.mutqan.quran.QuranRepository
+import dev.tilawa.Passage
+import dev.tilawa.SessionPolicy
+import dev.tilawa.TilawaEvent
+import dev.tilawa.TilawaSession
+import dev.tilawa.WordRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class RecitePhase { OFF, STARTING, LISTENING }
+
+/** Why listening stopped by itself. */
+enum class ReciteStop { QUIET, FAILED }
+
+data class ReciteUiState(
+    val phase: RecitePhase = RecitePhase.OFF,
+    /** What has been heard; it stays on the page after the recitation, until it is covered again. */
+    val take: ReciteTake? = null,
+    /** The Mushaf page of the word reached, 0 before any. */
+    val page: Int = 0,
+    /** The latest thing to look at again, to be told at once when the user wants that. */
+    val latest: ReviewItem? = null,
+    /** The recitation has ended and there is something to say about it. */
+    val ended: Boolean = false,
+    val stopped: ReciteStop? = null
+) {
+    val listening: Boolean get() = phase != RecitePhase.OFF
+}
+
+/**
+ * Listens to a recitation from memory on the covered page: which words were said, and which to look at again. One listening
+ * goes on to the end of the surah and then into the next. The sound is used as it comes and never kept.
+ */
+class ReciteViewModel(app: Application) : AndroidViewModel(app) {
+    private val quran = QuranRepository.getInstance(app)
+    private val _state = MutableStateFlow(ReciteUiState())
+    val state = _state.asStateFlow()
+    private var job: Job? = null
+    @Volatile private var on = false
+    /** When the latest thing to look at again was told. */
+    private var toldAt = 0L
+    /** Counts the recitations, so that one cancelled does not end the next. */
+    @Volatile private var run = 0
+
+    /** Listens from the page [page] on. [atOnce]: a wrong word is told as soon as the next one begins. */
+    fun start(page: Int, atOnce: Boolean) {
+        if (job?.isActive == true) return
+        on = true
+        val mine = ++run
+        _state.value = ReciteUiState(phase = RecitePhase.STARTING)
+        job = viewModelScope.launch {
+            var stopped: ReciteStop? = null
+            try {
+                val ids = withContext(Dispatchers.IO) { wordIds(quran) }
+                val first = withContext(Dispatchers.IO) { quran.ayahsOnPage(page).firstOrNull() }
+                if (first != null) stopped = listen(ids, first.surah, first.ayah, atOnce, mine)
+            } catch (e: Exception) {
+                if (!isActive) throw e
+                Log.w(TAG, "listening failed", e)
+                stopped = ReciteStop.FAILED
+            } finally {
+                if (mine == run) {
+                    on = false
+                    _state.update {
+                        it.copy(phase = RecitePhase.OFF, latest = null, stopped = stopped, ended = (it.take?.wordsRead ?: 0) > 0)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Ends the recitation; what was still in doubt is decided first. */
+    fun stop() { on = false }
+
+    /** The user has seen how it went, or asks to see it again. */
+    fun showEnd(show: Boolean) = _state.update { it.copy(ended = show) }
+
+    /** The user has been told why it stopped. */
+    fun toldWhy() = _state.update { it.copy(stopped = null) }
+
+    /** The page is covered again, or shown: nothing of the recitation stays on it, and one going on is dropped. */
+    fun forget() {
+        run++
+        on = false
+        job?.cancel()
+        job = null
+        _state.value = ReciteUiState()
+    }
+
+    override fun onCleared() { on = false }
+
+    private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, atOnce: Boolean, mine: Int): ReciteStop? {
+        val policy = if (atOnce) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
+        var take = ReciteTake(ids)
+        var part = 0
+        var session = session(surah, fromAyah, policy)
+        var stopped: ReciteStop? = null
+        try {
+            // A scope of its own, so a microphone that fails is an error to show, not a crash.
+            coroutineScope {
+                val sound = Channel<FloatArray>(Channel.UNLIMITED)
+                launch(Dispatchers.IO) {
+                    try {
+                        ReciteSound.listen({ on && mine == run }) { sound.trySend(it) }
+                    } finally {
+                        sound.close()
+                    }
+                }
+                _state.update { it.copy(phase = RecitePhase.LISTENING, take = take) }
+                val recent = ArrayDeque<FloatArray>()
+                var lastWordAt = SystemClock.elapsedRealtime()
+                for (pcm in sound) {
+                    recent.addLast(pcm)
+                    if (recent.size > KEPT_PIECES) recent.removeFirst()
+                    val before = take.at
+                    take = heard(take, session.pushAudio(pcm, ReciteSound.RATE), part)
+                    // Into the next surah: a listening of its own, given the last moments so its first words are not lost.
+                    val here = if (take.at == 0) 0 else quran.ayahIndex.surahOf(ids.ayahOf(take.at))
+                    if (here != 0 && here != session.passage?.surah) {
+                        val next = session(here, 1, policy)
+                        take = heard(take, session.end(), part)
+                        session.dispose()
+                        session = next
+                        part++
+                        for (piece in recent) take = heard(take, session.pushAudio(piece, ReciteSound.RATE), part)
+                    }
+                    if (take.at != before) lastWordAt = SystemClock.elapsedRealtime()
+                    else if (on && SystemClock.elapsedRealtime() - lastWordAt > QUIET_MS) {
+                        stopped = ReciteStop.QUIET
+                        on = false
+                    }
+                }
+                heard(take, session.end(), part)
+            }
+        } finally {
+            withContext(NonCancellable) { session.dispose() }
+        }
+        return stopped
+    }
+
+    private suspend fun session(surah: Int, fromAyah: Int, policy: SessionPolicy?): TilawaSession {
+        val last = withContext(Dispatchers.IO) { quran.surah(surah)?.versesCount } ?: fromAyah
+        return ReciteEngine.start(getApplication(), Passage(surah, fromAyah, last), policy)
+    }
+
+    /** [part] tells apart the listenings of one recitation, whose doubts may go by the same names. */
+    private suspend fun heard(before: ReciteTake, events: List<TilawaEvent>, part: Int): ReciteTake {
+        val told = events.mapNotNull { heardOf(it, part) }
+        if (told.isEmpty()) return before
+        val take = told.fold(before) { t, h -> t.hear(h) }
+        val new = take.review.lastOrNull { it !in before.review }
+        val page = if (take.at == before.at) null
+        else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
+        val now = SystemClock.elapsedRealtime()
+        if (new != null) toldAt = now
+        _state.update {
+            // One the reader has put right since, or has gone on from, is not told any more.
+            val latest = new ?: it.latest?.takeIf { l -> l in take.review && now - toldAt < TOLD_MS }
+            it.copy(take = take, page = page ?: it.page, latest = latest)
+        }
+        return take
+    }
+
+    private fun heardOf(event: TilawaEvent, part: Int): Heard? = when (event) {
+        is TilawaEvent.Position -> event.observed.firstOrNull()?.takeIf { event.state == "locked" }?.let {
+            Heard.Place(at(it.spanStart), at(it.spanEnd), event.withdrawn.map(::at))
+        }
+        is TilawaEvent.Checker -> when (event.errorClass) {
+            "omitted_word", "skipped_passage" -> ReviewKind.MISSED
+            "wrong_word" -> ReviewKind.OTHER
+            "added_word" -> ReviewKind.EXTRA
+            else -> null
+        }?.let { kind ->
+            val sure = event.state == "confirmed" || event.due
+            Heard.Doubt("$part/${event.id}", kind, at(event.location), sure, over = !sure && event.state != "suspected")
+        }
+        else -> null
+    }
+
+    private fun at(ref: WordRef) = WordAt(ref.surah, ref.ayah, ref.word)
+
+    private companion object {
+        const val TAG = "Recite"
+        /** The last 5 seconds of sound, for the start of the next surah. */
+        const val KEPT_PIECES = 50
+        /** Nothing recited for this long: the microphone is not left open. */
+        const val QUIET_MS = 90_000L
+        /** How long the bar speaks of a word to look at again while the recitation goes on. */
+        const val TOLD_MS = 8_000L
+
+        @Volatile private var cachedIds: WordIds? = null
+
+        fun wordIds(quran: QuranRepository): WordIds = cachedIds ?: run {
+            val first = quran.firstWordIds()
+            val index = quran.ayahIndex
+            // After the last verse's words comes its number marker.
+            val end = first.last() + (quran.ayahById(first.size)?.wordsCount ?: 1) + 1
+            WordIds(
+                surahOf = IntArray(first.size + 1) { if (it == 0) 0 else index.surahOf(it) },
+                firstWord = IntArray(first.size + 2) { if (it == 0) 0 else if (it <= first.size) first[it - 1] else end }
+            ).also { cachedIds = it }
+        }
+    }
+}

@@ -93,6 +93,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.mutqan.domain.audio.RecitationController
+import com.example.mutqan.domain.recite.KeepReciteEngineReady
+import com.example.mutqan.domain.recite.ReciteEngine
+import com.example.mutqan.domain.recite.ReciteFiles
+import com.example.mutqan.domain.recite.ReviewKind
+import com.example.mutqan.ui.components.rememberHaptics
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.example.mutqan.quran.PaperLoading
 import com.example.mutqan.ui.audio.RecitationBar
 import com.example.mutqan.ui.audio.RecitationSheet
@@ -209,6 +220,8 @@ private val MushafSpotTint = Color(0x66D9B13A)
 private val MushafGroupTint = Color(0x40C9A227)
 private val MushafBookmarkTint = Color(0x403F8EDC)
 private val MushafWeakTint = Color(0x50E9897F)
+/** Words to look at again after reciting aloud. */
+private val MushafReviewTint = Color(0x66E58A2B)
 
 // The user's subjects: soft, and apart from the other marks (gold, blue, red), taking turns along the page.
 private val MushafSubjectTintA = Color(0x248E6FD8)
@@ -320,8 +333,11 @@ fun MushafViewerScreen(
     // Recitation: it plays on whatever the screen does; here the verse sounding is tinted and the page follows it.
     val recitation = remember(context) { RecitationController.get(context) }
     val playback by recitation.player.state.collectAsState()
-    // Reading time: while the page is touched, or the recitation goes on by itself.
-    TrackTime(TimeKind.MUSHAF) { playback.playing }
+    // Reciting aloud from memory on the covered page: what is heard is shown.
+    val reciter: ReciteViewModel = viewModel()
+    val recite by reciter.state.collectAsState()
+    // Reading time: while the page is touched, or the recitation goes on by itself, or the user recites.
+    TrackTime(TimeKind.MUSHAF) { playback.playing || recite.listening }
     val askForNotifications = rememberAskForNotifications()
     var showRecitationSheet by remember { mutableStateOf(false) }
     fun listenFrom(ayahId: Int, page: Int) {
@@ -395,7 +411,47 @@ fun MushafViewerScreen(
     // allows up to 200dp of each edge). The rest of each edge still goes back.
     val density = LocalDensity.current
     val turnCorner = remember(density) { with(density) { Size(TURN_CORNER_WIDTH.toPx(), TURN_CORNER_HEIGHT.toPx()) } }
-    fun coverAgain() { revealed = emptySet(); partial = emptyMap() }
+    fun coverAgain() { revealed = emptySet(); partial = emptyMap(); reciter.forget() }
+
+    val canRecite = remember(context) { ReciteEngine.isSupported(context) }
+    val reciteEngine by ReciteEngine.state.collectAsState()
+    val reciteAtOnce by prefs.reciteAtOnce.collectAsState(initial = false)
+    var showReciteSheet by remember { mutableStateOf(false) }
+    if (coverOn && canRecite) KeepReciteEngineReady()
+    fun beginReciting() {
+        if (playback.playing) recitation.player.togglePause()
+        showReciteSheet = false
+        coverOn = true
+        showHeader = false
+        coverBarsHidden = false
+        coverAgain()
+        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteAtOnce)
+    }
+    val micNeeded = stringResource(R.string.recite_mic_needed)
+    val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
+        if (given) beginReciting() else Toast.makeText(context, micNeeded, Toast.LENGTH_LONG).show()
+    }
+    fun recitePressed() {
+        when {
+            recite.listening -> reciter.stop()
+            !ReciteFiles.areHere(context) -> showReciteSheet = true
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> beginReciting()
+            else -> askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    // The microphone is never open behind another app; turning the phone is not leaving.
+    LifecycleStartEffect(reciter) {
+        onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) reciter.stop() }
+    }
+    val haptics = rememberHaptics()
+    LaunchedEffect(recite.latest) { if (reciteAtOnce && recite.latest != null) haptics.reject() }
+    val reciteFailed = stringResource(R.string.recite_failed)
+    val reciteQuiet = stringResource(R.string.recite_stopped_quiet)
+    LaunchedEffect(recite.stopped) {
+        val why = recite.stopped ?: return@LaunchedEffect
+        Toast.makeText(context, if (why == ReciteStop.FAILED) reciteFailed else reciteQuiet, Toast.LENGTH_LONG).show()
+        reciter.toldWhy()
+    }
     fun revealTap(ayahId: Int) {
         // A verse that is shown whole is covered again by a tap, whichever way it was shown.
         if (!revealSteps || ayahId in revealed) {
@@ -510,7 +566,7 @@ fun MushafViewerScreen(
         trail = moved
         moved.places.getOrNull(moved.at)?.let { goToPlace(it) }
     }
-    val marks = remember(groupAyahs, savedPassages, showGroupAyahs, subjectTints, peekAyahId, coverOn, revealed, partial, quarterStarts, playback.ayahId, spotlight) {
+    val marks = remember(groupAyahs, savedPassages, showGroupAyahs, subjectTints, peekAyahId, coverOn, revealed, partial, recite.take, quarterStarts, playback.ayahId, spotlight) {
         // The subjects go first: every other mark (groups, saved, the verse sounding, the one chosen) is drawn over them.
         val tints = HashMap<Int, Color>(subjectTints)
         if (showGroupAyahs) {
@@ -527,7 +583,13 @@ fun MushafViewerScreen(
             highlights = tints,
             onTap = { wordId, ayahId -> peekWordId = wordId; peekAyahId = ayahId },
             onLongPress = { wordId, ayahId -> peekWordId = wordId; peekAyahId = ayahId },
-            cover = if (coverOn) PageCover(revealed, partial) else null,
+            cover = if (coverOn) PageCover(
+                revealedAyahs = revealed,
+                partial = partial,
+                shownWords = recite.take?.read.orEmpty(),
+                reviewWords = recite.take?.reviewWords.orEmpty(),
+                reviewTint = MushafReviewTint
+            ) else null,
             onReveal = { ayahId -> revealTap(ayahId) },
             quarterStarts = quarterStarts,
             backdrop = subjectTints
@@ -542,6 +604,10 @@ fun MushafViewerScreen(
         val page = index.firstPageOf(id)
         val inView = if (useSpreadLayout) (page - 1) / 2 == (currentPage - 1) / 2 else page == currentPage
         if (!inView) jumpTarget = page
+    }
+    // And with the user's own recitation.
+    LaunchedEffect(recite.page) {
+        if (recite.listening && recite.page != 0 && !pageInView(recite.page)) jumpTarget = recite.page
     }
 
     val surahName = state.pageSurahMap[currentPage].orEmpty()
@@ -1011,14 +1077,32 @@ fun MushafViewerScreen(
                 MushafCoverBar(
                     backdrop   = backdrop,
                     colors     = colors,
-                    hint       = stringResource(if (revealSteps) R.string.mushaf_cover_hint_steps else R.string.mushaf_cover_hint),
+                    hint       = stringResource(
+                        when {
+                            recite.listening -> when (recite.latest?.kind?.takeIf { reciteAtOnce }) {
+                                ReviewKind.MISSED -> R.string.recite_now_missed
+                                ReviewKind.OTHER -> R.string.recite_now_other
+                                ReviewKind.EXTRA -> R.string.recite_now_extra
+                                null -> if (recite.page == 0) R.string.recite_hint_listening else R.string.recite_hint_stop
+                            }
+                            recite.take?.review?.isNotEmpty() == true -> R.string.recite_hint_review
+                            revealSteps -> R.string.mushaf_cover_hint_steps
+                            canRecite -> R.string.recite_hint_cover
+                            else -> R.string.mushaf_cover_hint
+                        }
+                    ),
                     shownCount = (revealed + partial.keys).size,
                     onCoverAll = { coverAgain() },
                     onEnd      = { coverOn = false; coverAgain() },
                     onTuck     = { coverBarsHidden = true; showHeader = false },
                     modifier   = if (compactBars) Modifier.padding(bottom = 4.dp)
                                  else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (showHeader) 8.dp else 0.dp),
-                    compact    = compactBars
+                    compact    = compactBars,
+                    onRecite   = if (canRecite) ::recitePressed else null,
+                    recite     = recite.phase,
+                    toReview   = recite.take?.review?.size ?: 0,
+                    onReview   = { reciter.showEnd(true) },
+                    recited    = recite.take != null
                 )
             }
             AnimatedVisibility(
@@ -1134,12 +1218,40 @@ fun MushafViewerScreen(
                     Toast.makeText(context, pageMemorisedDone, Toast.LENGTH_SHORT).show()
                 }
             },
+            onRecite = if (canRecite) ({ menuOpen = false; showReciteSheet = true }) else null,
             onFillWidth = { fillWidth = it },
             onRotate = { coroutineScope.launch { prefs.setMushafRotate(it) } },
             onBookView = { coroutineScope.launch { prefs.setMushafBookView(it) } },
             onReadingLamp = { coroutineScope.launch { prefs.setMushafReadingLamp(it) } },
             onTheme = { coroutineScope.launch { prefs.setMushafTheme(it.name) }; menuOpen = false },
             onDismiss = { menuOpen = false }
+        )
+    }
+
+    if (showReciteSheet) {
+        ReciteSheet(
+            engine = reciteEngine,
+            filesHere = remember(reciteEngine) { ReciteFiles.areHere(context) },
+            atOnce = reciteAtOnce,
+            onAtOnce = { coroutineScope.launch { prefs.setReciteAtOnce(it) } },
+            onDownload = { ReciteEngine.download(context) },
+            onCancel = { ReciteEngine.cancelDownload() },
+            onDelete = { showReciteSheet = false; reciter.forget(); ReciteEngine.deleteFiles(context) },
+            onStart = { recitePressed() },
+            onDismiss = { showReciteSheet = false }
+        )
+    }
+    val reciteTake = recite.take
+    if (recite.ended && reciteTake != null) {
+        ReciteReviewSheet(
+            wordsRead = reciteTake.wordsRead,
+            review = reciteTake.review,
+            onGo = { page, ayahId ->
+                reciter.showEnd(false)
+                val here = hereNow()
+                if (pageInView(page)) goToPlace(Place(page, ayahId)) else jumpTo(here, Place(page, ayahId))
+            },
+            onDismiss = { reciter.showEnd(false) }
         )
     }
 

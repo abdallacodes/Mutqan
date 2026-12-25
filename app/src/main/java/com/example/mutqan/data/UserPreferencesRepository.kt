@@ -51,6 +51,7 @@ class UserPreferencesRepository(private val context: Context) {
         private val KEY_MUSHAF_ROTATE     = booleanPreferencesKey("mushaf_rotate")
         private val KEY_MUSHAF_SUBJECTS   = booleanPreferencesKey("mushaf_subject_tint")
         private val KEY_MUSHAF_REVEAL     = booleanPreferencesKey("mushaf_reveal_steps")
+        private val KEY_RECITE_AT_ONCE    = booleanPreferencesKey("recite_tell_at_once")
         private val KEY_MUSHAF_BOOK       = booleanPreferencesKey("mushaf_book_view")
         private val KEY_MUSHAF_LAMP       = booleanPreferencesKey("mushaf_reading_lamp")
         private val KEY_MUSHAF_TWO_PAGE   = booleanPreferencesKey("mushaf_two_page")
@@ -167,6 +168,16 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setMushafRevealSteps(on: Boolean) {
         context.dataStore.edit { prefs -> prefs[KEY_MUSHAF_REVEAL] = on }
+    }
+
+    /**
+     * When the app listens to a recitation from memory: whether a word to look at again is told at once (a buzz and its
+     * name), or only marked softly on the page and listed at the end. Quiet unless turned on.
+     */
+    val reciteAtOnce: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[KEY_RECITE_AT_ONCE] ?: false }
+
+    suspend fun setReciteAtOnce(on: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KEY_RECITE_AT_ONCE] = on }
     }
 
     /**

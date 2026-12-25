@@ -50,12 +50,20 @@ import androidx.compose.ui.graphics.luminance
 
 /**
  * Covers the words of a page for reciting from memory: every ayah is drawn as grey bars in place of its words
- * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it.
+ * unless its id (`QuranAyah.id`) is in [revealedAyahs], or is shown in part, as [partial] says for it, or the word itself is
+ * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
+ * with [reviewTint], whether shown or still covered.
  */
-class PageCover(val revealedAyahs: Set<Int>, val partial: Map<Int, PartialReveal> = emptyMap()) {
+class PageCover(
+    val revealedAyahs: Set<Int>,
+    val partial: Map<Int, PartialReveal> = emptyMap(),
+    val shownWords: Set<Int> = emptySet(),
+    val reviewWords: Set<Int> = emptySet(),
+    val reviewTint: Color = Color.Transparent
+) {
     /** Whether the word [wordId] of ayah [ayahId] is drawn as a bar instead of its glyph. */
     fun hides(ayahId: Int, wordId: Int): Boolean {
-        if (ayahId == 0 || ayahId in revealedAyahs) return false
+        if (ayahId == 0 || ayahId in revealedAyahs || wordId in shownWords) return false
         val part = partial[ayahId] ?: return true
         return !part.shows(wordId)
     }
@@ -286,6 +294,20 @@ private fun PageCanvas(
                     size         = Size(run.right - run.left + 2 * pad, g.lineHeight * 0.92f),
                     cornerRadius = CornerRadius(g.lineHeight * 0.12f)
                 )
+            }
+        }
+
+        if (cover != null && cover.reviewWords.isNotEmpty()) {
+            for (placed in g.lines) {
+                for (word in placed.words) {
+                    if (word.wordId !in cover.reviewWords) continue
+                    drawRoundRect(
+                        color        = cover.reviewTint,
+                        topLeft      = Offset(word.x, placed.centerY - g.lineHeight * 0.44f),
+                        size         = Size(word.width, g.lineHeight * 0.88f),
+                        cornerRadius = CornerRadius(g.lineHeight * 0.12f)
+                    )
+                }
             }
         }
 

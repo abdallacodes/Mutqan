@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The recitation trial listens. Debug builds only: the released app never asks for the microphone. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
     <application>
         <!-- Debug builds only: every design-system component on one page. Start it with
              adb shell am start -n com.mutqan.quran/com.example.mutqan.ui.gallery.GalleryActivity
@@ -14,19 +11,8 @@
             android:label="Folio gallery"
             android:theme="@style/Theme.Mutqan" />
 
-        <!-- Debug builds only: the recitation listener by itself, with an icon of its own in the launcher. -->
-        <activity
-            android:name=".ui.recite.ReciteTrialActivity"
-            android:exported="true"
-            android:label="@string/recite_trial"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Mutqan"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+        <!-- Debug builds only: a recording in place of the microphone (see the class). -->
+        <receiver android:name=".ui.recite.ReciteClipReceiver" android:exported="true" />
     </application>
 
 </manifest>

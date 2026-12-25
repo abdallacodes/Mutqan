@@ -1904,4 +1904,57 @@
     <string name="trail_cd_list">كل الأماكن (%1$d)</string>
     <string name="trail_cd_hide">صغّر</string>
     <string name="trail_cd_show">أين كنت (%1$d)</string>
+
+    <string name="recite_title">التسميع بالصوت</string>
+    <string name="recite_what">سمِّع من حفظك بصوتك، فتظهر كل كلمة على الصفحة حين تقرؤها، ويُعلَّم ما قد يحتاج إلى مراجعة.</string>
+    <string name="recite_private">يعمل كله على جهازك: لا يُحفظ صوتك ولا يُرسل إلى أي مكان.</string>
+    <string name="recite_limits">قد يخطئ في السماع، ولا يغني عن التسميع على شيخ.</string>
+    <string name="recite_download_once">يُنزَّل مرة واحدة، ثم يعمل دون إنترنت.</string>
+    <string name="recite_when_title">متى تُنبَّه إلى ما يحتاج إلى مراجعة؟</string>
+    <string name="recite_when_end">بعد التسميع</string>
+    <string name="recite_when_end_hint">يُعلَّم بلون على الصفحة دون تنبيه، ثم تراه مجموعًا في النهاية</string>
+    <string name="recite_when_once">فورًا</string>
+    <string name="recite_when_once_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
+    <string name="recite_download">تنزيل (%1$d ميغابايت)</string>
+    <string name="recite_downloading">جارٍ التنزيل: %1$d من %2$d ميغابايت</string>
+    <string name="recite_download_failed">تعذّر التنزيل. تحقّق من الاتصال ثم حاول مرة أخرى.</string>
+    <string name="recite_delete">احذف ما نُزِّل (%1$d ميغابايت)</string>
+    <string name="recite_start">ابدأ التسميع</string>
+    <string name="recite_cd_start">ابدأ التسميع بالصوت</string>
+    <string name="recite_cd_stop">أوقف الاستماع</string>
+    <string name="recite_mic_needed">يحتاج التسميع بالصوت إلى الميكروفون. يمكنك السماح به من إعدادات التطبيق.</string>
+    <string name="recite_failed">تعذّر الاستماع. حاول مرة أخرى.</string>
+    <string name="recite_stopped_quiet">توقّف الاستماع لأنه لم تُسمع تلاوة منذ مدة.</string>
+    <string name="recite_preparing">جارٍ التحضير…</string>
+    <string name="recite_listening">جارٍ الاستماع…</string>
+    <string name="recite_hint_cover">اضغط على الميكروفون وسمِّع، أو على آية لإظهارها</string>
+    <string name="recite_hint_listening">ابدأ من أي آية في الصفحة</string>
+    <string name="recite_hint_stop">اضغط على المربع حين تنتهي</string>
+    <string name="recite_hint_review">اضغط هنا لرؤيتها مجموعة</string>
+    <string name="recite_now_missed">لم يُسمع الموضع الملوّن</string>
+    <string name="recite_now_other">راجع الكلمة الملوّنة</string>
+    <string name="recite_now_extra">ربما زيدت كلمة عند الموضع الملوّن</string>
+    <string name="recite_review_title">راجع هذه المواضع</string>
+    <string name="recite_review_none">لم يُلحظ ما يحتاج إلى مراجعة</string>
+    <string name="recite_review_note">قد يخطئ السماع، فتأكد من المصحف.</string>
+    <string name="recite_kind_missed">لم يُسمع</string>
+    <string name="recite_kind_other">ربما قُرئت كلمة أخرى</string>
+    <string name="recite_kind_extra">ربما زيدت كلمة هنا</string>
+    <plurals name="recite_to_review">
+        <item quantity="zero">لا شيء للمراجعة</item>
+        <item quantity="one">موضع واحد للمراجعة</item>
+        <item quantity="two">موضعان للمراجعة</item>
+        <item quantity="few">%d مواضع للمراجعة</item>
+        <item quantity="many">%d موضعًا للمراجعة</item>
+        <item quantity="other">%d موضع للمراجعة</item>
+    </plurals>
+    <plurals name="recite_heard">
+        <item quantity="zero">لم تُسمع كلمة.</item>
+        <item quantity="one">سُمعت كلمة واحدة.</item>
+        <item quantity="two">سُمعت كلمتان.</item>
+        <item quantity="few">سُمعت %d كلمات.</item>
+        <item quantity="many">سُمعت %d كلمة.</item>
+        <item quantity="other">سُمعت %d كلمة.</item>
+    </plurals>
+    <string name="settings_about_recite">يعمل التسميع بالصوت بمحرّك Tilawa المفتوح المصدر، ومعه ONNX Runtime وQuickJS (كلها برخصة MIT)، وبنصّ القرآن الكريم من مشروع تنزيل (tanzil.net).</string>
 </resources>

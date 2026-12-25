@@ -21,9 +21,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -354,11 +356,19 @@ internal fun MushafCoverBar(
     onEnd: () -> Unit,
     onTuck: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    /** Starts or ends listening to the recitation; null on a phone that cannot. */
+    onRecite: (() -> Unit)? = null,
+    recite: RecitePhase = RecitePhase.OFF,
+    /** Places to look at again after a recitation, and the way to them. */
+    toReview: Int = 0,
+    onReview: () -> Unit = {},
+    recited: Boolean = false
 ) {
     val accent = accentOn(colors)
     val height = if (compact) COMPACT_HEIGHT else 40.dp
     val shape = RoundedCornerShape(if (compact) COMPACT_HEIGHT / 2 else 26.dp)
+    val listening = recite != RecitePhase.OFF
     MushafGlass(backdrop, colors, shape, if (compact) modifier.widthIn(max = 520.dp) else modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -366,22 +376,46 @@ internal fun MushafCoverBar(
                 .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(if (compact) 28.dp else 32.dp)
-                    .background(accent.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            if (onRecite != null) {
+                // What the bar is for now: the one filled button in it.
+                IconButton(onClick = onRecite, modifier = Modifier.size(if (compact) COMPACT_HEIGHT else 48.dp)) {
+                    Box(
+                        modifier = Modifier.size(if (compact) 32.dp else 40.dp).background(accent, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
+                            contentDescription = stringResource(if (listening) R.string.recite_cd_stop else R.string.recite_cd_start),
+                            tint = colors.bg,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(if (compact) 28.dp else 32.dp)
+                        .background(accent.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                }
             }
             Spacer(Modifier.width(8.dp))
             Column(
-                modifier = Modifier.then(if (compact) Modifier.weight(1f, fill = false) else Modifier.weight(1f)),
+                modifier = Modifier
+                    .then(if (compact) Modifier.weight(1f, fill = false) else Modifier.weight(1f))
+                    .then(if (toReview > 0 && !listening) Modifier.clickable(role = Role.Button, onClick = onReview) else Modifier),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = if (shownCount == 0) stringResource(R.string.mushaf_cover_title)
-                    else pluralStringResource(R.plurals.mushaf_cover_shown, shownCount, shownCount),
+                    text = when {
+                        recite == RecitePhase.STARTING -> stringResource(R.string.recite_preparing)
+                        listening -> stringResource(R.string.recite_listening)
+                        toReview > 0 -> pluralStringResource(R.plurals.recite_to_review, toReview, toReview)
+                        shownCount == 0 -> stringResource(R.string.mushaf_cover_title)
+                        else -> pluralStringResource(R.plurals.mushaf_cover_shown, shownCount, shownCount)
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.ink,
@@ -398,7 +432,7 @@ internal fun MushafCoverBar(
                     )
                 }
             }
-            if (shownCount > 0) {
+            if ((shownCount > 0 || recited) && !listening) {
                 IconButton(onClick = onCoverAll, modifier = Modifier.size(height)) {
                     Icon(
                         imageVector = Icons.Filled.Replay,
@@ -408,8 +442,9 @@ internal fun MushafCoverBar(
                     )
                 }
             }
+            // While it listens the bar has one thing to do: to stop.
             val endDescription = stringResource(R.string.mushaf_cd_uncover)
-            Row(
+            if (!listening) Row(
                 modifier = Modifier
                     .padding(start = 2.dp)
                     .heightIn(min = if (compact) 32.dp else 36.dp)

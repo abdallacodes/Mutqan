@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Light
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
@@ -83,6 +84,8 @@ fun MushafMenuSheet(
     onRevealSteps: (Boolean) -> Unit,
     onSaved: () -> Unit,
     onMarkMemorised: () -> Unit,
+    /** Reciting aloud; null on a phone that cannot. */
+    onRecite: (() -> Unit)?,
     onFillWidth: (Boolean) -> Unit,
     onRotate: (Boolean) -> Unit,
     onBookView: (Boolean) -> Unit,
@@ -110,6 +113,10 @@ fun MushafMenuSheet(
                 ActionRow(Icons.Filled.Tune, stringResource(R.string.audio_sheet_title), onRecitation)
             }
             Group(R.string.mushaf_menu_study) {
+                if (onRecite != null) {
+                    ActionRow(Icons.Filled.Mic, stringResource(R.string.recite_title), onRecite)
+                    FolioDivider(inset = DIVIDER_INSET)
+                }
                 SwitchRow(Icons.Filled.Highlight, stringResource(R.string.mushaf_menu_group_ayahs), showGroupAyahs, onGroupAyahs)
                 FolioDivider(inset = DIVIDER_INSET)
                 SwitchRow(Icons.Filled.Palette, stringResource(R.string.mushaf_menu_subject_tint), subjectTint, onSubjectTint)

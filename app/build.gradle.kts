@@ -101,6 +101,18 @@ android {
     }
 }
 
+androidComponents {
+    // The APK on GitHub is one file for every phone, and the listener's native code is 36 MB for each kind of processor. So
+    // it is packed (Android unpacks it when installing), and a release has it for real phones only, not for x86 ones.
+    // Google Play sends each phone its own part of the bundle.
+    onVariants(selector().withFlavor("store" to "direct")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        if (variant.buildType == "release") {
+            variant.packaging.jniLibs.excludes.addAll("lib/x86_64/libonnxruntime*.so", "lib/x86_64/libtilawa.so")
+        }
+    }
+}
+
 dependencies {
     implementation(project(":quran"))
     implementation(platform(libs.androidx.compose.bom))
@@ -124,6 +136,8 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.datasource.okhttp)
+    // Listens to a recitation on the device (domain/recite). Another version may want other files: see ReciteFiles.
+    implementation(libs.tilawa.android)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
@@ -139,8 +153,6 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    // The recitation listener, on trial: debug builds only (src/debug/.../domain/recite), so no release carries it.
-    debugImplementation(libs.tilawa.android)
 }
 
 // Accounts and cloud sync need a Firebase project. Its google-services.json is not in the repository

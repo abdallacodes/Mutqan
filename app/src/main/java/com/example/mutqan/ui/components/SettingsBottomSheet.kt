@@ -408,6 +408,14 @@ fun SettingsBottomSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
+            Text(
+                text = stringResource(R.string.settings_about_recite),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clickable { runCatching { uriHandler.openUri("https://tanzil.net") } }
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            )
             Spacer(Modifier.height(16.dp))
         }
     }

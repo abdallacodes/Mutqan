@@ -1646,4 +1646,49 @@
     <string name="trail_cd_list">All places (%1$d)</string>
     <string name="trail_cd_hide">Minimise</string>
     <string name="trail_cd_show">Where you have been (%1$d)</string>
+
+    <string name="recite_title">Recite aloud</string>
+    <string name="recite_what">Recite aloud from memory: each word appears on the page as you say it, and what may need another look is marked.</string>
+    <string name="recite_private">It all works on your device: your voice is not kept and not sent anywhere.</string>
+    <string name="recite_limits">It can mishear, and it does not replace reciting to a teacher.</string>
+    <string name="recite_download_once">Downloaded once, then it works offline.</string>
+    <string name="recite_when_title">When should it tell you about something to review?</string>
+    <string name="recite_when_end">After reciting</string>
+    <string name="recite_when_end_hint">Marked in colour on the page without a sign, then listed at the end</string>
+    <string name="recite_when_once">At once</string>
+    <string name="recite_when_once_hint">The phone buzzes as soon as it is noticed, so you can repeat the place while reciting</string>
+    <string name="recite_download">Download (%1$d MB)</string>
+    <string name="recite_downloading">Downloading: %1$d of %2$d MB</string>
+    <string name="recite_download_failed">The download failed. Check the connection and try again.</string>
+    <string name="recite_delete">Delete the download (%1$d MB)</string>
+    <string name="recite_start">Start reciting</string>
+    <string name="recite_cd_start">Start reciting aloud</string>
+    <string name="recite_cd_stop">Stop listening</string>
+    <string name="recite_mic_needed">Reciting aloud needs the microphone. You can allow it in the app’s settings.</string>
+    <string name="recite_failed">Could not listen. Try again.</string>
+    <string name="recite_stopped_quiet">Listening stopped: no recitation was heard for a while.</string>
+    <string name="recite_preparing">Getting ready…</string>
+    <string name="recite_listening">Listening…</string>
+    <string name="recite_hint_cover">Tap the microphone and recite, or tap a verse to reveal it</string>
+    <string name="recite_hint_listening">Start at any verse on the page</string>
+    <string name="recite_hint_stop">Tap the square when you finish</string>
+    <string name="recite_hint_review">Tap here to see them listed</string>
+    <string name="recite_now_missed">The coloured place was not heard</string>
+    <string name="recite_now_other">Look again at the coloured word</string>
+    <string name="recite_now_extra">A word may have been added at the coloured place</string>
+    <string name="recite_review_title">Look at these again</string>
+    <string name="recite_review_none">Nothing noticed to review</string>
+    <string name="recite_review_note">It can mishear, so check with the Mushaf.</string>
+    <string name="recite_kind_missed">Not heard</string>
+    <string name="recite_kind_other">Another word may have been read</string>
+    <string name="recite_kind_extra">A word may have been added here</string>
+    <plurals name="recite_to_review">
+        <item quantity="one">%d place to review</item>
+        <item quantity="other">%d places to review</item>
+    </plurals>
+    <plurals name="recite_heard">
+        <item quantity="one">%d word heard.</item>
+        <item quantity="other">%d words heard.</item>
+    </plurals>
+    <string name="settings_about_recite">Reciting aloud uses the open-source Tilawa engine with ONNX Runtime and QuickJS (all under the MIT licence), and the Quran text of the Tanzil project (tanzil.net).</string>
 </resources>
