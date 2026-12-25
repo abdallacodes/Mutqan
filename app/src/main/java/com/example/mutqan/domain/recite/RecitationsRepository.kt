@@ -15,6 +15,9 @@ class RecitationsRepository(private val dao: ReciteDao) {
 
     fun mistakes(): Flow<List<Mistake>> = dao.observeMistakes().map { rows -> rows.mapNotNull(::mistake) }
 
+    /** The mistakes not corrected yet, in the order of the Mushaf. */
+    suspend fun openMistakes(): List<Mistake> = dao.allMistakes().mapNotNull(::mistake).filter { !it.isCorrected }
+
     /** The recitation kept that was begun at [at], and the mistakes as they were [before] it: for [settle]. */
     class Kept(val at: Long, val before: List<Mistake>)
 

@@ -70,7 +70,8 @@ internal fun ReciteEndSheet(
     onHistory: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val (unsure, sure) = end.places.partition { it.isUnsure }
+    // Of a round, those still to be corrected first.
+    val (unsure, sure) = end.places.sortedBy { end.isRound && it.verdict == Verdict.RECITED }.partition { it.isUnsure }
     ReciteSheetFrame(onDismiss) {
         LazyColumn(
             modifier = Modifier.weight(1f, fill = false),
@@ -107,15 +108,25 @@ private val EndPlace.key: String get() = "${item.kind} ${item.firstWordId}"
 @Composable
 private fun EndHead(end: ReciteEnd) {
     val none = end.places.isEmpty()
+    val recited = if (end.isRound) end.recitedPlaces else 0
     Text(
-        text = stringResource(if (none) R.string.recite_review_none else R.string.recite_review_title),
+        text = when {
+            none -> stringResource(R.string.recite_review_none)
+            recited == 0 -> stringResource(R.string.recite_review_title)
+            recited == end.places.size -> stringResource(R.string.recite_round_all)
+            else -> stringResource(R.string.recite_round_some, recited, end.places.size)
+        },
         style = MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onBackground
     )
     // «Nothing noticed» must not be taken for more than it says.
     val note = stringResource(if (none) R.string.recite_none_note else R.string.recite_review_note)
     Text(
-        text = pluralStringResource(R.plurals.recite_heard, end.take.wordsRead, end.take.wordsRead) + " " + note,
+        text = when {
+            recited > 0 -> stringResource(R.string.recite_round_note)
+            end.isRound -> note
+            else -> pluralStringResource(R.plurals.recite_heard, end.take.wordsRead, end.take.wordsRead) + " " + note
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp)

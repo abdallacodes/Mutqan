@@ -59,6 +59,7 @@ import com.example.mutqan.ui.feedback.FeedbackScreen
 import com.example.mutqan.ui.home.HomeScreen
 import com.example.mutqan.ui.home.PlanScreen
 import com.example.mutqan.ui.mushaf.MushafViewerScreen
+import com.example.mutqan.ui.mushaf.ToRecite
 import com.example.mutqan.ui.onboarding.OnboardingScreen
 import com.example.mutqan.ui.revision.RevisionHistoryScreen
 import com.example.mutqan.ui.recite.ReciteHistoryScreen
@@ -209,6 +210,8 @@ object Routes {
     fun mushafViewer(page: Int, ayahId: Int? = null) = "mushaf_viewer/$page" + (ayahId?.let { "?ayah=$it" } ?: "")
     /** The Mushaf at [page], to recite the [verses] aloud. */
     fun mushafPortion(page: Int, verses: IntRange) = "mushaf_viewer/$page?from=${verses.first}&to=${verses.last}"
+    /** The Mushaf at [page], to recite the mistakes known so far aloud. */
+    fun mushafMistakes(page: Int) = "mushaf_viewer/$page?mistakes=true"
     fun verseSearch(query: String)               = "$VERSE_SEARCH?q=" + Uri.encode(query)
     /** Search, to pick verses for list [listId]. */
     fun pickForList(listId: Int)                 = "$VERSE_SEARCH?list=$listId"
@@ -738,12 +741,13 @@ fun AppNavHost(
             }
 
             composable(
-                route     = "${Routes.MUSHAF_VIEWER}/{page}?ayah={ayah}&from={from}&to={to}",
+                route     = "${Routes.MUSHAF_VIEWER}/{page}?ayah={ayah}&from={from}&to={to}&mistakes={mistakes}",
                 arguments = listOf(
                     navArgument("page") { type = NavType.IntType },
                     navArgument("ayah") { type = NavType.IntType; defaultValue = 0 },
                     navArgument("from") { type = NavType.IntType; defaultValue = 0 },
-                    navArgument("to") { type = NavType.IntType; defaultValue = 0 }
+                    navArgument("to") { type = NavType.IntType; defaultValue = 0 },
+                    navArgument("mistakes") { type = NavType.BoolType; defaultValue = false }
                 )
             ) { entry ->
                 val page = entry.arguments?.getInt("page") ?: 1
@@ -751,7 +755,11 @@ fun AppNavHost(
                 MushafViewerScreen(
                     startPage   = page,
                     startAyah   = entry.arguments?.getInt("ayah") ?: 0,
-                    portion     = if (from == 0) null else from..(entry.arguments?.getInt("to") ?: from),
+                    toRecite    = when {
+                        from != 0 -> ToRecite.Portion(from..(entry.arguments?.getInt("to") ?: from))
+                        entry.arguments?.getBoolean("mistakes") == true -> ToRecite.Mistakes
+                        else -> null
+                    },
                     onBack      = { navController.popBackStack() },
                     onOpenSaved = { navController.navigate(Routes.SAVED) },
                     onOpenTafsir = { ayah -> navController.navigate(Routes.tafsir(ayah)) },
@@ -767,7 +775,8 @@ fun AppNavHost(
             composable(Routes.RECITE_HISTORY) {
                 ReciteHistoryScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenMushaf = { page, ayah -> navController.openMushaf(page, ayah) }
+                    onOpenMushaf = { page, ayah -> navController.openMushaf(page, ayah) },
+                    onReciteMistakes = { page -> navController.navigate(Routes.mushafMistakes(page)) { launchSingleTop = true } }
                 )
             }
         }

@@ -35,6 +35,9 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
     /** The last word of verse [ayahId] that is read; its number marker comes after it. */
     fun lastOf(ayahId: Int): Int = firstWord[ayahId + 1] - 2
 
+    /** The first word of the verse before [wordId]'s, or of its own when that begins the surah. */
+    fun fromVerseBefore(wordId: Int): Int = ayahOf(wordId).let { firstOf(if (it > 1 && surahOf[it - 1] == surahOf[it]) it - 1 else it) }
+
     /** The words of the verse that comes after [wordId]'s, without its number; none after the last of all. */
     fun nextVerse(wordId: Int): IntRange =
         (ayahOf(wordId) + 1).let { if (it < firstWord.size - 1) firstWord[it]..lastOf(it) else IntRange.EMPTY }
@@ -242,6 +245,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         /** Not null just after going back; what had been said there before; and the listener's doubts that came of going back. */
         val rest: Rest? = null,
         val done: IntRange = IntRange.EMPTY,
+        /** Until a word is heard: the words before those shown to go on from, which the reader may begin with as well. */
+        val lead: IntRange = IntRange.EMPTY,
         val past: Set<String> = emptySet(),
         /** The last word of the verse after which the reader closed with «صدق الله العظيم», 0 when they have not. */
         val closed: Int = 0,
@@ -301,7 +306,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         if (cue.isEmpty()) Now()
         else Now(
             read = cue.toSet(), stretch = cue.first, earliest = cue.first,
-            at = if (ids.isMarker(cue.last)) cue.last - 1 else cue.last, done = cue
+            at = if (ids.isMarker(cue.last)) cue.last - 1 else cue.last, done = cue,
+            lead = ids.fromVerseBefore(cue.first) until cue.first
         )
     )
 
@@ -444,8 +450,9 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val joins = held != null && start !in kept && start > held.first && (start in held || ids.before(start) == held.last)
         val from = if (held != null && joins) held.first else start
         val inOrder = from in kept || ids.before(from) in kept
+        val leads = !inOrder && from in now.lead
         val enough = when {
-            at == 0 || kept.isEmpty() -> if (ids.isFirst(from)) 1 else HELD_NEAR
+            at == 0 || kept.isEmpty() || leads -> if (ids.isFirst(from)) 1 else HELD_NEAR
             inOrder -> 1
             from > at && ids.count(at + 1 until from) <= NEAR -> HELD_NEAR
             place.off <= CLEAR -> HELD_FAR
@@ -469,7 +476,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         // One that was shown already does not go away for being said again.
         val saying = if (to == at && to in kept) now.saying else if (to in kept) 0 else to
         val on = heard.copy(
-            earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null,
+            earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null, lead = IntRange.EMPTY,
             saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying }
         )
         if (inOrder) return with((if (apart) on.moved(from) else on).copy(read = kept + (from..end)))
@@ -480,7 +487,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             val tinted = now.slip?.let { it.shown && it.word == gap } == true
             now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = false, own = true, tinted = tinted))
         }
-        return with((if (gap == 0) on.moved(from) else on).copy(read = shown + (from..end), doubts = noted, stretch = from))
+        return with((if (gap == 0 && !leads) on.moved(from) else on).copy(read = shown + (from..end), doubts = noted, stretch = from))
     }
 
     private fun fitOf(start: Int, to: Int, share: Double): Fit {

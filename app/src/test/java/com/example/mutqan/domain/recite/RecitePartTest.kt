@@ -21,11 +21,11 @@ class RecitePartTest {
 
     @Test
     fun `a place is recited again from four words before it, also of the verse before`() {
-        assertEquals(RecitePart(17 until 21, 21, 21), RecitePart.around(item(21), ids))
-        assertEquals("the number of the verse before is no word", RecitePart(13 until 18, 18, 19), RecitePart.around(item(18, 19), ids))
-        assertEquals("not of the surah before", RecitePart(8 until 10, 10, 10), RecitePart.around(item(10), ids))
-        assertTrue("the surah's first word", RecitePart.around(item(8), ids).cue.isEmpty())
-        assertTrue("the first of all", RecitePart.around(item(1), ids).cue.isEmpty())
+        assertEquals(RecitePart(17 until 21, 21, 21), RecitePart.around(listOf(item(21)), ids))
+        assertEquals("the number of the verse before is no word", RecitePart(13 until 18, 18, 19), RecitePart.around(listOf(item(18, 19)), ids))
+        assertEquals("not of the surah before", RecitePart(8 until 10, 10, 10), RecitePart.around(listOf(item(10)), ids))
+        assertTrue("the surah's first word", RecitePart.around(listOf(item(8)), ids).cue.isEmpty())
+        assertTrue("the first of all", RecitePart.around(listOf(item(1)), ids).cue.isEmpty())
     }
 
     @Test
@@ -49,8 +49,24 @@ class RecitePartTest {
     }
 
     @Test
+    fun `the reader may begin a verse before the words shown`() {
+        val cue = 17 until 21
+        val take = ReciteTake(ids, cue).hear(place(2, 1)).hear(time(1000)).hear(time(3500))
+        assertEquals(13, take.at)
+        assertEquals("nothing is wrong at the word due", emptyList<ReviewItem>(), take.review)
+        assertEquals("nor did they go elsewhere", 0, take.moves)
+        val on = take.hear(place(2, 1, 3)).hear(place(2, 1, 3)).hear(place(3, 1)).hear(place(3, 1, 5)).hear(place(3, 1, 5))
+        assertEquals(21, on.at)
+        assertTrue(on.review.isEmpty())
+        val log = ReciteLog(ids, cue).also { it.follow(on) }
+        assertTrue(log.isRight(item(21)))
+        val far = ReciteTake(ids, cue).hear(place(1, 1)).hear(time(1000)).hear(time(3500))
+        assertEquals("two verses before is another place", listOf(21), far.review.map { it.firstWordId })
+    }
+
+    @Test
     fun `it is over two words after the place, or at a pause`() {
-        val part = RecitePart.around(item(18), ids)
+        val part = RecitePart.around(listOf(item(18)), ids)
         val at = ReciteTake(ids, part.cue).hear(place(3, 2)).hear(time(100))
         assertFalse("the word is not finished", part.isOver(at, ids, 0))
         val next = at.hear(place(3, 2, 4))
@@ -58,16 +74,25 @@ class RecitePartTest {
         assertTrue(part.isOver(next.hear(place(3, 2, 5)), ids, 0))
         assertFalse(part.isOver(next, ids, 1400))
         assertTrue(part.isOver(next, ids, 1500))
-        val last = RecitePart.around(item(21), ids)
+        val last = RecitePart.around(listOf(item(21)), ids)
         assertTrue("a verse's last word, once finished", last.isOver(ReciteTake(ids, last.cue).hear(place(3, 5)).hear(time(600, quietMs = 600)), ids, 600))
     }
 
     @Test
     fun `it is over when the reader has gone on for long without the word`() {
-        val part = RecitePart.around(item(9), ids)
+        val part = RecitePart.around(listOf(item(9)), ids)
         val past = ReciteTake(ids, part.cue).hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 3, 3)))
-        assertFalse(part.isOver(past, ids, 5000))
+        assertFalse(part.isOver(past, ids, 2900))
+        assertTrue("they stopped", part.isOver(past, ids, 3000))
         assertTrue(part.isOver(past.hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 4, 2))), ids, 0))
+    }
+
+    @Test
+    fun `places a few words apart are recited in one go`() {
+        assertEquals("eight words between the first two, and one", listOf(listOf(item(8)), listOf(item(19, 20), item(23))), RecitePart.rounds(listOf(item(23), item(8), item(19, 20)), ids))
+        assertEquals("not over the end of a surah", listOf(listOf(item(6)), listOf(item(8))), RecitePart.rounds(listOf(item(6), item(8)), ids))
+        assertEquals(RecitePart(14 until 19, 19, 23), RecitePart.around(listOf(item(19, 20), item(23)), ids))
+        assertEquals(emptyList<List<ReviewItem>>(), RecitePart.rounds(emptyList(), ids))
     }
 
     @Test

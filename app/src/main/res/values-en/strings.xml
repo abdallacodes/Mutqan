@@ -1710,6 +1710,12 @@
     <string name="recite_not_counted">Not counted as a mistake</string>
     <string name="recite_again_right">Recited right this time</string>
     <string name="recite_again_not_yet">Not heard right yet</string>
+    <string name="recite_mistakes_start">Recite your mistakes aloud</string>
+    <string name="recite_round">Place %1$d of %2$d · skip it</string>
+    <string name="recite_round_last">Place %1$d of %2$d</string>
+    <string name="recite_round_all">All corrected</string>
+    <string name="recite_round_some">Corrected %1$d of %2$d</string>
+    <string name="recite_round_note">What you corrected is now under “Corrected” in the history.</string>
     <string name="recite_log_page">Log page\u00A0%1$d as revised</string>
     <plurals name="recite_log_pages">
         <item quantity="one">Log %d page as revised</item>

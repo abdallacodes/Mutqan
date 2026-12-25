@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mutqan.R
 import com.example.mutqan.data.SurahData
 import com.example.mutqan.domain.recite.Recitation
+import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.quran.AyahIndex
 import com.example.mutqan.quran.PaperLoading
 import com.example.mutqan.quran.QuranRepository
@@ -61,6 +62,7 @@ import com.example.mutqan.ui.components.PaperHeader
 import com.example.mutqan.ui.components.PaperLink
 import com.example.mutqan.ui.components.PaperSpace
 import com.example.mutqan.ui.components.PaperTabs
+import com.example.mutqan.ui.components.PrimaryButton
 import com.example.mutqan.ui.mushaf.ReciteSheetFrame
 import com.example.mutqan.ui.theme.FolioTheme
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +74,14 @@ import kotlinx.coroutines.withContext
  * the recitations themselves. A mistake leaves the first list by itself once its words are recited without it.
  */
 @Composable
-fun ReciteHistoryScreen(onBack: () -> Unit, onOpenMushaf: (page: Int, ayahId: Int) -> Unit) {
+fun ReciteHistoryScreen(
+    onBack: () -> Unit,
+    onOpenMushaf: (page: Int, ayahId: Int) -> Unit,
+    /** Opens the Mushaf at a page to recite the open mistakes aloud, one after the other. */
+    onReciteMistakes: (page: Int) -> Unit
+) {
+    val context = LocalContext.current
+    val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val viewModel: ReciteHistoryViewModel = viewModel()
     val state by viewModel.state.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -136,6 +145,7 @@ fun ReciteHistoryScreen(onBack: () -> Unit, onOpenMushaf: (page: Int, ayahId: In
                         isOpen = { surah -> toggled[tab to surah] ?: (surahs.size <= FEW_SURAHS) },
                         onToggle = { surah, open -> toggled[tab to surah] = open },
                         onOpen = { onOpenMushaf(it.place.page, it.place.ayahId) },
+                        onRecite = if (canRecite && tab == OPEN) onReciteMistakes else null,
                         onRemove = { row ->
                             removed(mistakeRemoved) {
                                 viewModel.remove(row.mistake)
@@ -177,6 +187,7 @@ private fun LazyListScope.mistakes(
     isOpen: (surah: Int) -> Boolean,
     onToggle: (surah: Int, open: Boolean) -> Unit,
     onOpen: (MistakeRow) -> Unit,
+    onRecite: ((page: Int) -> Unit)?,
     onRemove: (MistakeRow) -> Unit
 ) {
     if (surahs.isEmpty()) {
@@ -191,6 +202,14 @@ private fun LazyListScope.mistakes(
         return
     }
     item(key = "note") { Note(stringResource(if (corrected) R.string.recite_corrected_note else R.string.recite_open_note)) }
+    if (onRecite != null) item(key = "recite") {
+        PrimaryButton(
+            text = stringResource(R.string.recite_mistakes_start),
+            onClick = { onRecite(surahs.first().rows.first().place.page) },
+            icon = Icons.Filled.Mic,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = PaperSpace.Gutter, vertical = 12.dp)
+        )
+    }
     surahs.forEach { surah ->
         val open = isOpen(surah.surah)
         item(key = "surah ${surah.surah}") {

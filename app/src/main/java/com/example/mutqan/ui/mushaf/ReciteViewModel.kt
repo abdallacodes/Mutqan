@@ -14,6 +14,7 @@ import com.example.mutqan.domain.recite.HearingWatch
 import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteKnock
+import com.example.mutqan.domain.recite.Mistake
 import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.RecitationsRepository
 import com.example.mutqan.domain.recite.ReciteLog
@@ -39,6 +40,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -46,8 +49,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** While [STARTING] the microphone is open already, and the listener not there yet. */
-enum class RecitePhase { OFF, STARTING, LISTENING, ENDING }
+/** While [STARTING] the microphone is open already, and the listener not there yet. [BETWEEN] two places of a [Round] it is closed. */
+enum class RecitePhase { OFF, STARTING, LISTENING, ENDING, BETWEEN }
+
+/** What the reader came to the page to recite; it begins when they arrive. */
+sealed interface ToRecite {
+    /** A portion of the day, by its [verses]. */
+    data class Portion(val verses: IntRange) : ToRecite
+    /** The mistakes known so far. */
+    data object Mistakes : ToRecite
+}
+
+/**
+ * The mistakes known so far, recited one after the other: the one now is number [at] of [of]. Once it is over, whether it was
+ * [right]; null when nothing was said.
+ */
+data class Round(val at: Int, val of: Int, val right: Boolean? = null)
 
 /** Why listening stopped by itself. */
 enum class ReciteStop { QUIET, FAILED }
@@ -73,12 +90,15 @@ data class ReciteEnd(
     val pages: List<Int>,
     val helped: Boolean,
     /** Its pages have been logged as revised. */
-    val logged: Boolean = false
+    val logged: Boolean = false,
+    /** It was a [Round]: its places are mistakes of earlier recitations. */
+    val isRound: Boolean = false
 ) {
     private val counted = places.map { it to it.item.kind }.filter { (it, _) -> it.verdict != Verdict.RIGHT && (!it.isUnsure || it.verdict != null) }.map { it.second }
     val outcome: RecallOutcome get() = ReciteOutcome.suggested(counted.count { it.isSlip }, helped, pages.size)
     val tags: Set<MistakeTag> get() = ReciteOutcome.tags(counted)
     val openPlaces: Int get() = places.count { it.isOpen }
+    val recitedPlaces: Int get() = places.count { it.verdict == Verdict.RECITED }
 
     fun with(place: EndPlace): ReciteEnd = copy(places = places.map { if (it.noted == place.noted) place else it })
 }
@@ -107,6 +127,8 @@ data class ReciteUiState(
     val part: RecitePart? = null,
     /** The verse [part] begins with, when no words before it are shown to go on from; 0 otherwise. */
     val from: Int = 0,
+    /** While the mistakes known so far are recited. */
+    val round: Round? = null,
     /** How the recitation went, once it has ended; it stays while one of its places is recited again. */
     val end: ReciteEnd? = null,
     /** [end] is to be shown now. */
@@ -121,7 +143,7 @@ data class ReciteUiState(
     /** The word to mark as the place reached; until [part] is begun, its first. */
     val hereWord: Int
         get() = when {
-            !listening -> 0
+            !listening || phase == RecitePhase.BETWEEN -> 0
             from != 0 && !begun -> part?.from ?: 0
             covered -> take?.at ?: 0
             else -> take?.saying ?: 0
@@ -129,10 +151,11 @@ data class ReciteUiState(
 
     /**
      * The words shown: those heard, unless the page stays [covered], those the reader is to go on from, and those they asked for.
-     * At the end also those that were read right after all.
+     * At the end also those that were read right after all, and between two places of a round those of the one just recited.
      */
     val shownWords: Set<Int> by lazy {
-        val given = take?.prompted.orEmpty() + (part?.cue ?: IntRange.EMPTY)
+        val over = part?.takeIf { phase == RecitePhase.BETWEEN }?.let { it.from..it.to } ?: IntRange.EMPTY
+        val given = take?.prompted.orEmpty() + (part?.cue ?: IntRange.EMPTY) + over
         val right = if (listening) emptySet() else wordsOf(end?.places.orEmpty().filter { !it.isOpen })
         if (covered) given else take?.shown.orEmpty() + given + right
     }
@@ -173,6 +196,11 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var manner = Manner(covered = false, buzz = false, knock = false)
     /** The recitation of [ReciteUiState.end] as it was kept; null when it was too short for that. */
     private var kept: RecitationsRepository.Kept? = null
+    /** The mistakes of the latest [Round], by their first word. */
+    private var known: Map<Int, Mistake> = emptyMap()
+    /** Whether a [Round] goes on to its next place, and at once. */
+    @Volatile private var goesOn = false
+    @Volatile private var hurry = false
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
     /** The page the reader asked to go back to, until the listening has done so. */
@@ -227,6 +255,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         },
         then = { (kept, end) ->
             this@ReciteViewModel.kept = kept
+            known = emptyMap()
             copy(take = end.take, part = null, from = 0, end = end.takeIf { it.take.wordsRead > 0 }, ended = end.take.wordsRead > 0)
         }
     )
@@ -237,32 +266,82 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         begin(
             manner,
             ReciteUiState(covered = manner.covered, end = end),
-            what = { ids ->
-                val part = RecitePart.around(place.item, ids)
-                // A page with the words to go on from: the place itself may begin the next one.
-                val seen = quran.wordsByIds(listOf(if (part.cue.isEmpty()) part.from else part.cue.last)).firstOrNull()
-                val first = quran.ayahById(ids.ayahOf(if (part.cue.isEmpty()) part.from else part.cue.first))
-                if (seen == null || first == null) null
-                else Listening(ids, seen.page, first, part = part).also { new ->
-                    _state.update { it.copy(part = part, from = if (part.cue.isEmpty()) first.id else 0, page = seen.page, take = new.take) }
-                }
-            },
-            keep = { heard ->
-                recitations.keepAgain(heard.log, heard.startedAt)
-                when {
-                    heard.log.isRight(place.item) -> place.copy(verdict = Verdict.RECITED, tried = false)
-                    heard.log.words > 0 -> place.copy(tried = true)
-                    else -> place
-                }
-            },
-            then = { now -> copy(take = end.take, part = null, from = 0, left = null, end = end.with(now), ended = true) }
+            what = { ids -> toPlaces(listOf(place), ids) },
+            keep = { heard -> recited(listOf(place), heard) },
+            then = { now -> copy(take = end.take, part = null, from = 0, left = null, end = now.fold(end, ReciteEnd::with), ended = true) }
         )
+    }
+
+    /** Listens to the mistakes known so far, one place after the other, in the order of the Mushaf; then shows how they went. */
+    fun startMistakes(manner: Manner) {
+        if (job?.isActive == true) return
+        this.manner = manner
+        val mine = ++run
+        goesOn = true
+        val shown = ReciteUiState(covered = manner.covered)
+        _state.value = shown.copy(phase = RecitePhase.STARTING)
+        job = viewModelScope.launch {
+            val (ids, open) = withContext(Dispatchers.IO) {
+                val ids = wordIds(quran)
+                // Version 7.5.0 could keep all between two verses alike as left out, half a surah long. That is no place to recite.
+                ids to recitations.openMistakes().filter { ids.count(it.firstWordId..it.lastWordId) <= LONGEST_PLACE }
+            }
+            kept = null
+            known = open.associateBy { it.firstWordId }
+            var end = ReciteEnd(ReciteTake(ids), open.map { EndPlace(NotedPlace(it.item, putRight = false)) }, emptyList(), helped = false, isRound = true)
+            val rounds = RecitePart.rounds(open.map { it.item }, ids)
+            var stopped: ReciteStop? = null
+            for ((i, items) in rounds.withIndex()) {
+                val places = end.places.filter { it.item in items }
+                val round = Round(i + 1, rounds.size)
+                val (now, why) = once(mine, shown.copy(end = end, round = round), { toPlaces(places, it) }, { recited(places, it) })
+                if (mine != run) return@launch
+                stopped = why
+                if (now != null) end = now.fold(end, ReciteEnd::with)
+                val right = now?.takeIf { it != places }?.all { it.verdict == Verdict.RECITED }
+                _state.update { it.over(why).copy(phase = RecitePhase.BETWEEN, end = end, round = round.copy(right = right)) }
+                // How it went, and the words of the place, are seen for a moment before the page turns to the next.
+                val until = SystemClock.elapsedRealtime() + if (right == null) 0 else if (right) RIGHT_MS else NOT_YET_MS
+                while (goesOn && !hurry && SystemClock.elapsedRealtime() < until) delay(50)
+                if (!goesOn || stopped != null) break
+            }
+            _state.value = shown.copy(take = end.take, end = end, ended = end.places.isNotEmpty(), stopped = stopped)
+        }
+    }
+
+    /** What is to be listened to for [places] to be recited once more; the page shows the words to go on from. */
+    private suspend fun toPlaces(places: List<EndPlace>, ids: WordIds): Listening? {
+        val part = RecitePart.around(places.map { it.item }, ids)
+        // A page with the words to go on from: the place itself may begin the next one.
+        val seen = quran.wordsByIds(listOf(if (part.cue.isEmpty()) part.from else part.cue.last)).firstOrNull() ?: return null
+        val first = quran.ayahById(ids.ayahOf(if (part.cue.isEmpty()) part.from else part.cue.first)) ?: return null
+        return Listening(ids, seen.page, first, part = part).also { new ->
+            _state.update { it.copy(part = part, from = if (part.cue.isEmpty()) first.id else 0, page = seen.page, take = new.take) }
+        }
+    }
+
+    /** What became of [places], recited once more in [heard]. */
+    private suspend fun recited(places: List<EndPlace>, heard: Listening): List<EndPlace> {
+        recitations.keepAgain(heard.log, heard.startedAt)
+        return places.mapIndexed { i, place ->
+            when {
+                heard.log.isRight(place.item) -> place.copy(verdict = Verdict.RECITED, tried = false)
+                // Who stopped before the second of them has not tried it.
+                heard.log.words > 0 && (i == 0 || heard.take.at >= place.item.firstWordId) -> place.copy(tried = true)
+                else -> place
+            }
+        }
     }
 
     /** The reader says of a place in the list at the end that it was a [slip], or not; null takes that back. */
     fun settle(place: EndPlace, slip: Boolean?) {
         val verdict = slip?.let { if (it) Verdict.SLIP else Verdict.RIGHT }
         _state.update { it.copy(end = it.end?.with(place.copy(verdict = verdict))) }
+        known[place.item.firstWordId]?.let { mistake ->
+            // One of earlier recitations: it goes out of the history, or back in.
+            viewModelScope.launch { if (slip == false) recitations.remove(mistake) else recitations.putBack(mistake) }
+            return
+        }
         val of = kept ?: return
         // What was kept from the start is so again; what was not is as if it had never been noted.
         val isKept = place.item.certainty != Certainty.PASSING
@@ -287,45 +366,59 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         then: ReciteUiState.(T) -> ReciteUiState
     ) {
         if (job?.isActive == true) return
+        this.manner = manner
+        val mine = ++run
+        job = viewModelScope.launch {
+            val (kept, stopped) = once(mine, shown, what, keep)
+            if (mine == run) _state.update { state -> state.over(stopped).let { if (kept == null) it else it.then(kept) } }
+        }
+    }
+
+    /** The state once the listening is over, [stopped] by itself or not. */
+    private fun ReciteUiState.over(stopped: ReciteStop?) =
+        copy(phase = RecitePhase.OFF, latest = null, hearing = Hearing.FINE, stopped = stopped)
+
+    /** Listens once, as [begin] has it. Returns what was kept, null when it could not be, and why it stopped by itself. */
+    private suspend fun <T : Any> once(
+        mine: Int,
+        shown: ReciteUiState,
+        what: suspend (WordIds) -> Listening?,
+        keep: suspend (Listening) -> T
+    ): Pair<T?, ReciteStop?> {
         on = true
+        hurry = false
         backTo = 0
         chosen = 0
         asked = false
-        this.manner = manner
         if (manner.knock) ReciteKnock.load(getApplication())
         _level.value = 0f
-        val mine = ++run
         _state.value = shown.copy(phase = RecitePhase.STARTING)
-        job = viewModelScope.launch {
-            var stopped: ReciteStop? = null
-            var heard: Listening? = null
-            try {
-                // A scope of its own, so a microphone that fails is an error to show, not a crash.
-                coroutineScope {
-                    val sound = microphone(mine)
-                    val of = withContext(Dispatchers.IO) { what(wordIds(quran)) }
-                    heard = of
-                    listening = of
-                    if (of != null) stopped = listen(of, sound) else on = false
-                }
-            } catch (e: Exception) {
-                if (!isActive) throw e
-                Log.w(TAG, "listening failed", e)
-                stopped = ReciteStop.FAILED
-            } finally {
-                // Also when the page was left, or covered again, before it was stopped.
-                val kept = heard?.let { withContext(NonCancellable) { kept(it, keep) } }
-                if (mine == run) {
-                    on = false
-                    listening = null
-                    _level.value = 0f
-                    _state.update {
-                        val state = it.copy(phase = RecitePhase.OFF, latest = null, hearing = Hearing.FINE, stopped = stopped)
-                        if (kept == null) state else state.then(kept)
-                    }
-                }
+        var stopped: ReciteStop? = null
+        var heard: Listening? = null
+        var kept: T? = null
+        try {
+            // A scope of its own, so a microphone that fails is an error to show, not a crash.
+            coroutineScope {
+                val sound = microphone(mine)
+                val of = withContext(Dispatchers.IO) { what(wordIds(quran)) }
+                heard = of
+                listening = of
+                if (of != null) stopped = listen(of, sound) else on = false
+            }
+        } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) throw e
+            Log.w(TAG, "listening failed", e)
+            stopped = ReciteStop.FAILED
+        } finally {
+            // Also when the page was left, or covered again, before it was stopped.
+            kept = heard?.let { withContext(NonCancellable) { kept(it, keep) } }
+            if (mine == run) {
+                on = false
+                listening = null
+                _level.value = 0f
             }
         }
+        return kept to stopped
     }
 
     /** What [keep] says; nothing when it could not be kept, which must not leave the page listening for ever. */
@@ -373,8 +466,17 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ends the recitation; what was still in doubt is decided first, and what was said while the listener was loading. */
     fun stop() {
+        goesOn = false
         on = false
         _state.update { if (it.listening) it.copy(phase = RecitePhase.ENDING) else it }
+    }
+
+    /** Goes on to the next place of a [Round], without waiting for this one to be recited. */
+    fun next() {
+        if (_state.value.round == null) return
+        hurry = true
+        on = false
+        _state.update { if (it.phase == RecitePhase.LISTENING || it.phase == RecitePhase.STARTING) it.copy(phase = RecitePhase.ENDING) else it }
     }
 
     /** The user has seen how it went, or asks to see it again. */
@@ -386,6 +488,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     /** The page is covered again, or shown: nothing of the recitation stays on it, and one going on is dropped. */
     fun forget() {
         run++
+        goesOn = false
         on = false
         job?.cancel()
         job = null
@@ -552,6 +655,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             }
             val from = if (it.page == 0) of.startPage else it.page
             val left = when {
+                // Who was to recite one place is not led back to it: it is over with the first words elsewhere.
+                !of.cue.isEmpty() -> null
                 page == null || page == from -> it.left
                 take.moves == before.moves -> null
                 before.at == 0 -> Left(Place(from), emptyList())
@@ -589,6 +694,11 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         const val KEPT_PIECES = 50
         /** Nothing recited for this long: the microphone is not left open. */
         const val QUIET_MS = 90_000L
+        /** About a page of words. */
+        const val LONGEST_PLACE = 150
+        /** In a round, how long it is seen that a place was right, or was not and what its words are. */
+        const val RIGHT_MS = 1_200L
+        const val NOT_YET_MS = 3_500L
         /** How long the bar speaks of a word to look at again while the recitation goes on. */
         const val TOLD_MS = 8_000L
 

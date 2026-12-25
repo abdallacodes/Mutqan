@@ -1968,6 +1968,12 @@
     <string name="recite_not_counted">لا يُحسب خطأ</string>
     <string name="recite_again_right">أعدتَها صحيحة</string>
     <string name="recite_again_not_yet">لم تُسمع صحيحة بعد</string>
+    <string name="recite_mistakes_start">سمِّع أخطاءك بصوتك</string>
+    <string name="recite_round">الموضع %1$d من %2$d · تخطَّه</string>
+    <string name="recite_round_last">الموضع %1$d من %2$d</string>
+    <string name="recite_round_all">صحّحتَها كلها</string>
+    <string name="recite_round_some">صحّحتَ %1$d من %2$d</string>
+    <string name="recite_round_note">ما صحّحتَه انتقل إلى «صحّحتَها» في السجل.</string>
     <string name="recite_log_page">سجّل مراجعة الصفحة\u00A0%1$d</string>
     <plurals name="recite_log_pages">
         <item quantity="zero">سجّل مراجعة %d صفحة</item>

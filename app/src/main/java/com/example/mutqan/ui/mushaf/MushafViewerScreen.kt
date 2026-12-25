@@ -276,8 +276,8 @@ fun MushafViewerScreen(
     startPage:   Int,
     /** An ayah (global id) to tint on arrival, because the reader came here to look at it; 0 for none. */
     startAyah:   Int = 0,
-    /** The verses of a portion of the day, to be recited aloud: the page is covered and listens on arrival. */
-    portion:     IntRange? = null,
+    /** What the reader came here to recite aloud: the page is covered and listens on arrival. */
+    toRecite:    ToRecite? = null,
     onBack:      () -> Unit,
     onOpenSaved: () -> Unit = {},
     onOpenTafsir: (Int) -> Unit = {},
@@ -320,7 +320,7 @@ fun MushafViewerScreen(
     var activePage by remember { mutableIntStateOf(startPage.coerceIn(1, TOTAL_PAGES)) }
 
     // Chrome hidden by default so pages use the full display; tap toggles.
-    var showHeader  by remember { mutableStateOf(start.barsShown && portion == null) }
+    var showHeader  by remember { mutableStateOf(start.barsShown && toRecite == null) }
 
     // Two-page spread vs single page — user-controlled (not tied to orientation).
     var useSpreadLayout by rememberSaveable { mutableStateOf(start.twoPage) }
@@ -380,10 +380,10 @@ fun MushafViewerScreen(
     var searching by rememberSaveable { mutableStateOf(false) }
 
     // Cover mode: the text is hidden for reciting from memory, and a tap reveals one verse.
-    var coverOn by rememberSaveable { mutableStateOf(start.cover || portion != null) }
+    var coverOn by rememberSaveable { mutableStateOf(start.cover || toRecite != null) }
     // While covered a tap goes to the verse, so the page cannot bring the bars or send them away: a button does, and a
     // small one stays to bring them back. The cover bar always shows with the capsules, so there is always a way to hide them.
-    var coverBarsHidden by rememberSaveable { mutableStateOf(start.coverBarsHidden && portion == null) }
+    var coverBarsHidden by rememberSaveable { mutableStateOf(start.coverBarsHidden && toRecite == null) }
     // Every so many minutes of reading (Settings), a quiz on the pages read is offered; not while the text is covered,
     // as the reader is testing already.
     val readingOffer = rememberReadingQuizOffer(
@@ -394,11 +394,11 @@ fun MushafViewerScreen(
         paused = coverOn || searching,
         keepGoing = { playback.playing }
     )
-    // Kept as they change, for the next opening. A portion covers the page by itself, which is not how the reader left it.
+    // Kept as they change, for the next opening. Who comes to recite finds the page covered, which is not how they left it.
     LaunchedEffect(useSpreadLayout, fillWidth, showGroupAyahs, showHeader, coverOn, coverBarsHidden) {
         val now = MushafViewerState(useSpreadLayout, fillWidth, showGroupAyahs, showHeader, coverOn, coverBarsHidden)
         prefs.setMushafViewerState(
-            if (portion == null) now
+            if (toRecite == null) now
             else now.copy(barsShown = start.barsShown, cover = start.cover, coverBarsHidden = start.coverBarsHidden)
         )
     }
@@ -437,7 +437,7 @@ fun MushafViewerScreen(
 
     val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val reciteEngine by ReciteEngine.state.collectAsState()
-    // Null until the choices have been read: a portion begins by itself, and only in the way the reader chose.
+    // Null until the choices have been read: what the reader came to recite begins by itself, and only in the way they chose.
     val chosenManner by remember(prefs) { combine(prefs.reciteCovered, prefs.reciteBuzz, prefs.reciteKnock, ::Manner) }.collectAsState(initial = null)
     val reciteManner = chosenManner ?: Manner(covered = false, buzz = true, knock = false)
     var showReciteSheet by remember { mutableStateOf(false) }
@@ -452,12 +452,17 @@ fun MushafViewerScreen(
         revealed = emptySet()
         partial = emptyMap()
     }
+    // They are gone over once; after that the page listens to whatever is recited.
+    var mistakesBegun by rememberSaveable { mutableStateOf(false) }
     fun beginReciting() {
         coverToRecite()
         reciter.forget()
         val spread = (currentPage - 1) / 2
         val pages = if (useSpreadLayout) listOfNotNull(spreadRightPage(spread), spreadLeftPage(spread)) else listOf(currentPage)
-        reciter.start(pages, reciteManner, portion)
+        if (toRecite == ToRecite.Mistakes && !mistakesBegun) {
+            mistakesBegun = true
+            reciter.startMistakes(reciteManner)
+        } else reciter.start(pages, reciteManner, (toRecite as? ToRecite.Portion)?.verses)
     }
     val micNeeded = stringResource(R.string.recite_mic_needed)
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -471,11 +476,11 @@ fun MushafViewerScreen(
             else -> askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
-    // Who comes to recite a portion does not press anything more, unless the listener has to be downloaded first.
-    var portionBegun by rememberSaveable { mutableStateOf(false) }
+    // Who comes to recite does not press anything more, unless the listener has to be downloaded first.
+    var arrived by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(chosenManner != null) {
-        if (portion == null || portionBegun || chosenManner == null) return@LaunchedEffect
-        portionBegun = true
+        if (toRecite == null || arrived || chosenManner == null) return@LaunchedEffect
+        arrived = true
         recitePressed()
     }
     // The microphone is never open behind another app; turning the phone is not leaving.
@@ -1250,6 +1255,16 @@ fun MushafViewerScreen(
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
                     }
+                    // The mistakes known so far, one after the other: which one it is, and a way past it.
+                    recite.round?.takeIf { recite.phase != RecitePhase.ENDING }?.let { round ->
+                        val last = round.at == round.of
+                        MushafNotice(
+                            backdrop, colors,
+                            stringResource(if (last) R.string.recite_round_last else R.string.recite_round, round.at, round.of),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            onClick = if (last) null else reciter::next
+                        )
+                    }
                     // Where the page holds several surahs: which one is coming, until the first word says it.
                     val choosing = recite.listening && recite.phase != RecitePhase.ENDING && !recite.begun && recite.surahs.isNotEmpty()
                     if (choosing) {
@@ -1285,12 +1300,15 @@ fun MushafViewerScreen(
                                    else Modifier.padding(start = 4.dp, end = 4.dp, bottom = if (toolsShown) 8.dp else 0.dp),
                         compact  = compactBars,
                         onRecite = if (canRecite) ::recitePressed else null,
-                        recite   = recite.phase,
+                        // Between two places of a round the bar stays as it is.
+                        recite   = if (recite.round != null && recite.phase == RecitePhase.STARTING && reciteEngine is ReciteEngine.State.Ready) RecitePhase.LISTENING else recite.phase,
                         status   = barSays ?: recite.from.takeIf { it != 0 && recite.phase == RecitePhase.LISTENING && !recite.begun && recite.take?.isPrompted != true }?.let {
                             stringResource(R.string.recite_hint_from, SurahData.nameOf(quran.ayahIndex.surahOf(it)), quran.ayahIndex.ayahOf(it))
                         } ?: stringResource(
                             when {
                                 recite.phase == RecitePhase.ENDING -> R.string.recite_ending
+                                recite.phase == RecitePhase.BETWEEN && recite.round?.right != null ->
+                                    if (recite.round?.right == true) R.string.recite_again_right else R.string.recite_again_not_yet
                                 // Only while it is loaded, which takes seconds: otherwise it listens at once.
                                 recite.phase == RecitePhase.STARTING && reciteEngine !is ReciteEngine.State.Ready -> R.string.recite_starting
                                 recite.take?.isPrompted == true -> R.string.recite_now_prompted
@@ -1307,7 +1325,11 @@ fun MushafViewerScreen(
                                 }
                             }
                         ),
-                        marked   = MushafReviewTint.takeIf { recite.latest != null && barSays == null },
+                        marked   = when {
+                            barSays != null -> null
+                            recite.phase == RecitePhase.BETWEEN -> recite.round?.right?.let { if (it) placeTint else MushafReviewTint }
+                            else -> MushafReviewTint.takeIf { recite.latest != null }
+                        },
                         voice    = reciter.level
                     )
                 }
