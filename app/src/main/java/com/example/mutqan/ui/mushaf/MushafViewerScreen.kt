@@ -94,10 +94,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.mutqan.domain.audio.RecitationController
 import com.example.mutqan.domain.recite.KeepReciteEngineReady
+import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
 import com.example.mutqan.domain.recite.ReviewKind
-import com.example.mutqan.ui.components.rememberHaptics
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -415,7 +415,7 @@ fun MushafViewerScreen(
 
     val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val reciteEngine by ReciteEngine.state.collectAsState()
-    val reciteAtOnce by prefs.reciteAtOnce.collectAsState(initial = false)
+    val reciteBuzz by prefs.reciteBuzz.collectAsState(initial = true)
     var showReciteSheet by remember { mutableStateOf(false) }
     if (coverOn && canRecite) KeepReciteEngineReady()
     fun beginReciting() {
@@ -425,7 +425,7 @@ fun MushafViewerScreen(
         showHeader = false
         coverBarsHidden = false
         coverAgain()
-        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, reciteAtOnce)
+        reciter.start(if (useSpreadLayout) 2 * ((currentPage - 1) / 2) + 1 else currentPage, buzz = reciteBuzz)
     }
     val micNeeded = stringResource(R.string.recite_mic_needed)
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -443,8 +443,6 @@ fun MushafViewerScreen(
     LifecycleStartEffect(reciter) {
         onStopOrDispose { if (context.findActivity()?.isChangingConfigurations != true) reciter.stop() }
     }
-    val haptics = rememberHaptics()
-    LaunchedEffect(recite.latest?.firstWordId) { if (reciteAtOnce && recite.latest != null) haptics.reject() }
     val reciteFailed = stringResource(R.string.recite_failed)
     val reciteQuiet = stringResource(R.string.recite_stopped_quiet)
     LaunchedEffect(recite.stopped) {
@@ -1079,7 +1077,7 @@ fun MushafViewerScreen(
                     colors     = colors,
                     hint       = stringResource(
                         when {
-                            recite.listening -> when (recite.latest?.kind?.takeIf { reciteAtOnce }) {
+                            recite.listening -> when (recite.latest?.kind) {
                                 ReviewKind.MISSED -> R.string.recite_now_missed
                                 ReviewKind.OTHER -> R.string.recite_now_other
                                 ReviewKind.EXTRA -> R.string.recite_now_extra
@@ -1232,8 +1230,11 @@ fun MushafViewerScreen(
         ReciteSheet(
             engine = reciteEngine,
             filesHere = remember(reciteEngine) { ReciteFiles.areHere(context) },
-            atOnce = reciteAtOnce,
-            onAtOnce = { coroutineScope.launch { prefs.setReciteAtOnce(it) } },
+            buzz = reciteBuzz,
+            onBuzz = { on ->
+                coroutineScope.launch { prefs.setReciteBuzz(on) }
+                if (on) ReciteBuzz.buzz(context)
+            },
             onDownload = { ReciteEngine.download(context) },
             onCancel = { ReciteEngine.cancelDownload() },
             onDelete = { showReciteSheet = false; reciter.forget(); ReciteEngine.deleteFiles(context) },

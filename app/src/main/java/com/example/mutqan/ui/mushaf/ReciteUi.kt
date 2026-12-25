@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,23 +52,23 @@ import com.example.mutqan.quran.QuranWord
 import com.example.mutqan.ui.components.FolioSheetInsets
 import com.example.mutqan.ui.components.Hairline
 import com.example.mutqan.ui.components.MushafText
-import com.example.mutqan.ui.components.PaperChoice
 import com.example.mutqan.ui.components.PaperLink
 import com.example.mutqan.ui.components.PaperProgress
 import com.example.mutqan.ui.components.PaperSpace
+import com.example.mutqan.ui.components.PaperSwitch
 import com.example.mutqan.ui.components.PrimaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private fun megabytes(bytes: Long): Int = ((bytes + 500_000) / 1_000_000).toInt()
 
-/** Reciting aloud: what it does, its one download, and when a word to look at again is told. */
+/** Reciting aloud: what it does, its one download, and whether the phone buzzes at a word to look at again. */
 @Composable
 internal fun ReciteSheet(
     engine: ReciteEngine.State,
     filesHere: Boolean,
-    atOnce: Boolean,
-    onAtOnce: (Boolean) -> Unit,
+    buzz: Boolean,
+    onBuzz: (Boolean) -> Unit,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
@@ -97,24 +98,7 @@ internal fun ReciteSheet(
                 Fact(Icons.Filled.Info, stringResource(R.string.recite_limits))
                 if (!filesHere) Fact(Icons.Filled.Download, stringResource(R.string.recite_download_once))
             }
-            Text(
-                text = stringResource(R.string.recite_when_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-            PaperChoice(
-                title = stringResource(R.string.recite_when_end),
-                description = stringResource(R.string.recite_when_end_hint),
-                selected = !atOnce,
-                onClick = { onAtOnce(false) }
-            )
-            PaperChoice(
-                title = stringResource(R.string.recite_when_once),
-                description = stringResource(R.string.recite_when_once_hint),
-                selected = atOnce,
-                onClick = { onAtOnce(true) }
-            )
+            BuzzSwitch(buzz, onBuzz)
             val total = megabytes(ReciteFiles.totalBytes)
             when {
                 engine is ReciteEngine.State.Downloading -> {
@@ -155,6 +139,32 @@ internal fun ReciteSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BuzzSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = on, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.recite_buzz),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.recite_buzz_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        PaperSwitch(checked = on, onCheckedChange = null)
     }
 }
 

@@ -11,6 +11,8 @@
     <!-- To listen to a recitation from memory, asked for when the user starts one. The sound stays on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- The buzz at a word to look at again, while reciting. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Sets the daily reminder again after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

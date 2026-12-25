@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mutqan.domain.recite.Heard
+import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
@@ -43,7 +44,7 @@ data class ReciteUiState(
     val take: ReciteTake? = null,
     /** The Mushaf page of the word reached, 0 before any. */
     val page: Int = 0,
-    /** The latest thing to look at again, to be told at once when the user wants that. */
+    /** The latest thing to look at again, told as the recitation goes on. */
     val latest: ReviewItem? = null,
     /** The recitation has ended and there is something to say about it. */
     val ended: Boolean = false,
@@ -64,13 +65,15 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var on = false
     /** When the latest thing to look at again was told. */
     private var toldAt = 0L
+    @Volatile private var buzzes = false
     /** Counts the recitations, so that one cancelled does not end the next. */
     @Volatile private var run = 0
 
-    /** Listens from the page [page] on. [atOnce]: a wrong word is told as soon as the next one begins. */
-    fun start(page: Int, atOnce: Boolean) {
+    /** Listens from the page [page] on. [buzz]: the phone buzzes at a wrong word, as soon as the next one begins. */
+    fun start(page: Int, buzz: Boolean) {
         if (job?.isActive == true) return
         on = true
+        buzzes = buzz
         val mine = ++run
         _state.value = ReciteUiState(phase = RecitePhase.STARTING)
         job = viewModelScope.launch {
@@ -78,7 +81,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val ids = withContext(Dispatchers.IO) { wordIds(quran) }
                 val first = withContext(Dispatchers.IO) { quran.ayahsOnPage(page).firstOrNull() }
-                if (first != null) stopped = listen(ids, first.surah, first.ayah, atOnce, mine)
+                if (first != null) stopped = listen(ids, first.surah, first.ayah, mine)
             } catch (e: Exception) {
                 if (!isActive) throw e
                 Log.w(TAG, "listening failed", e)
@@ -114,8 +117,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() { on = false }
 
-    private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, atOnce: Boolean, mine: Int): ReciteStop? {
-        val policy = if (atOnce) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
+    private suspend fun listen(ids: WordIds, surah: Int, fromAyah: Int, mine: Int): ReciteStop? {
+        val policy = if (buzzes) SessionPolicy(confirm = SessionPolicy.Confirm.AfterNextWord) else null
         var take = ReciteTake(ids)
         var part = 0
         var session = session(surah, fromAyah, policy)
@@ -174,15 +177,19 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun heard(before: ReciteTake, told: List<Heard>): ReciteTake {
         val take = told.fold(before) { t, h -> t.hear(h) }
         if (take === before) return before
-        val new = take.review.lastOrNull { item -> before.review.none { it.firstWordId == item.firstWordId } }
+        // The same place may be told of in other words a moment later (its gap grows, the listener says more): that is not news.
+        val new = take.review.lastOrNull { item -> before.review.none { it.touches(item) } }
         val page = if (take.at == before.at) null
         else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
         val now = SystemClock.elapsedRealtime()
-        if (new != null) toldAt = now
+        if (new != null) {
+            toldAt = now
+            if (buzzes && on) ReciteBuzz.buzz(getApplication())
+        }
         _state.update {
             // One the reader has put right since, or has gone on from, is not told any more.
             val latest = new ?: it.latest?.takeIf { now - toldAt < TOLD_MS }?.let { l ->
-                take.review.firstOrNull { item -> item.firstWordId == l.firstWordId }
+                take.review.firstOrNull { item -> item.touches(l) }
             }
             it.copy(take = take, page = page ?: it.page, latest = latest)
         }

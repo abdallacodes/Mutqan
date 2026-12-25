@@ -1910,11 +1910,8 @@
     <string name="recite_private">يعمل كله على جهازك: لا يُحفظ صوتك ولا يُرسل إلى أي مكان.</string>
     <string name="recite_limits">قد يخطئ في السماع، ولا يغني عن التسميع على شيخ.</string>
     <string name="recite_download_once">يُنزَّل مرة واحدة، ثم يعمل دون إنترنت.</string>
-    <string name="recite_when_title">متى تُنبَّه إلى ما يحتاج إلى مراجعة؟</string>
-    <string name="recite_when_end">بعد التسميع</string>
-    <string name="recite_when_end_hint">يُعلَّم بلون على الصفحة دون تنبيه، ثم تراه مجموعًا في النهاية</string>
-    <string name="recite_when_once">فورًا</string>
-    <string name="recite_when_once_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
+    <string name="recite_buzz">الاهتزاز عند موضع المراجعة</string>
+    <string name="recite_buzz_hint">يهتز الجهاز حالما يُلحظ، لتعيد الموضع وأنت تقرأ</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>
     <string name="recite_downloading">جارٍ التنزيل: %1$d من %2$d ميغابايت</string>
     <string name="recite_download_failed">تعذّر التنزيل. تحقّق من الاتصال ثم حاول مرة أخرى.</string>

@@ -1652,11 +1652,8 @@
     <string name="recite_private">It all works on your device: your voice is not kept and not sent anywhere.</string>
     <string name="recite_limits">It can mishear, and it does not replace reciting to a teacher.</string>
     <string name="recite_download_once">Downloaded once, then it works offline.</string>
-    <string name="recite_when_title">When should it tell you about something to review?</string>
-    <string name="recite_when_end">After reciting</string>
-    <string name="recite_when_end_hint">Marked in colour on the page without a sign, then listed at the end</string>
-    <string name="recite_when_once">At once</string>
-    <string name="recite_when_once_hint">The phone buzzes as soon as it is noticed, so you can repeat the place while reciting</string>
+    <string name="recite_buzz">Buzz at a place to review</string>
+    <string name="recite_buzz_hint">The phone buzzes as soon as it is noticed, so you can repeat the place while reciting</string>
     <string name="recite_download">Download (%1$d MB)</string>
     <string name="recite_downloading">Downloading: %1$d of %2$d MB</string>
     <string name="recite_download_failed">The download failed. Check the connection and try again.</string>

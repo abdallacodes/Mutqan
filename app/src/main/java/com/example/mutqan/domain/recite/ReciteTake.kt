@@ -68,7 +68,9 @@ enum class ReviewKind {
 }
 
 /** What to look at again: the words [firstWordId] to [lastWordId]. */
-data class ReviewItem(val kind: ReviewKind, val firstWordId: Int, val lastWordId: Int)
+data class ReviewItem(val kind: ReviewKind, val firstWordId: Int, val lastWordId: Int) {
+    fun touches(other: ReviewItem): Boolean = firstWordId <= other.lastWordId && other.firstWordId <= lastWordId
+}
 
 /** What the listener says as the recitation goes on, with no more of it than the page needs. */
 sealed interface Heard {
