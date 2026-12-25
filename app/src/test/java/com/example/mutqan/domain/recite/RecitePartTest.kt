@@ -84,7 +84,8 @@ class RecitePartTest {
         val past = ReciteTake(ids, part.cue).hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 3, 3)))
         assertFalse(part.isOver(past, ids, 2900))
         assertTrue("they stopped", part.isOver(past, ids, 3000))
-        assertTrue(part.isOver(past.hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 4, 2))), ids, 0))
+        assertFalse("twelve words", part.isOver(past.hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 4, 2))), ids, 0))
+        assertTrue("thirteen", part.isOver(past.hear(Heard.Place(WordAt(2, 1, 3), WordAt(2, 4, 3))), ids, 0))
     }
 
     @Test
@@ -96,7 +97,7 @@ class RecitePartTest {
     }
 
     @Test
-    fun `a portion is over with its last word, and not when the reader is led away from it`() {
+    fun `a portion is over with its last word`() {
         val part = RecitePart.of(1..2, ids)
         assertEquals(RecitePart(IntRange.EMPTY, 1, 6), part)
         val first = ReciteTake(ids).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 1, 3)))
@@ -104,9 +105,22 @@ class RecitePartTest {
         val last = first.hear(Heard.Place(WordAt(1, 2, 1), WordAt(1, 2, 2)))
         assertFalse("the word is not finished", part.isOver(last, ids, 0))
         assertTrue(part.isOver(last.hear(time(600, quietMs = 600)), ids, 600))
-        val away = first.hear(place(3, 1, 5)).hear(place(4, 1, 4))
-        assertEquals("they went on elsewhere", 17, away.went)
-        assertFalse(part.isOver(away, ids, 0))
+    }
+
+    @Test
+    fun `a portion is not over when the reader is led away from it, but is when they pass over its end`() {
+        // Four verses of ten words: 1..10 (11), 12..21 (22), 23..32 (33), 34..43 (44).
+        val long = WordIds(surahOf = intArrayOf(0, 1, 1, 1, 1), firstWord = intArrayOf(0, 1, 12, 23, 34, 45))
+        val part = RecitePart.of(1..2, long)
+        val begun = ReciteTake(long).hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 1, 3)))
+        val away = begun.hear(Heard.Place(WordAt(1, 4, 1), WordAt(1, 4, 9)))
+        assertEquals("they went on elsewhere", 34, away.went)
+        assertFalse(part.isOver(away, long, 5000))
+        val near = begun.hear(Heard.Place(WordAt(1, 1, 1), WordAt(1, 2, 8)))
+        val past = near.hear(Heard.Place(WordAt(1, 3, 1), WordAt(1, 3, 9)))
+        assertEquals("not elsewhere", 1, past.went)
+        assertFalse(part.isOver(past, long, 0))
+        assertTrue("they stopped", part.isOver(past, long, 3000))
     }
 
     @Test
