@@ -86,7 +86,8 @@ private sealed interface PageLoad {
  * gestures such as toggling the chrome. [onWordLongPress] is the same for a press held on a
  * word, which is never mistaken for a tap.
  * [cover], when given, hides the words of every ayah not in its revealed set. [quarterStarts] are the ids of the
- * words (`QuranWord.id`) that open a hizb quarter; each gets a ۞ in the right margin.
+ * words (`QuranWord.id`) that open a hizb quarter; each gets a ۞ in the right margin. [untilWanted] holds the page's
+ * loading back for as long as it takes (a page made ready ahead of time, while another is moving).
  */
 @Composable
 fun MushafPageView(
@@ -99,12 +100,14 @@ fun MushafPageView(
     onWordTap: ((wordId: Int, ayahId: Int) -> Boolean)? = null,
     onWordLongPress: ((wordId: Int, ayahId: Int) -> Boolean)? = null,
     cover: PageCover? = null,
-    quarterStarts: Set<Int> = emptySet()
+    quarterStarts: Set<Int> = emptySet(),
+    untilWanted: suspend () -> Unit = {}
 ) {
     var attempt by remember(page) { mutableIntStateOf(0) }
 
     val load by produceState<PageLoad>(PageLoad.Loading, page, attempt) {
         value = PageLoad.Loading
+        untilWanted()
         value = try {
             withContext(Dispatchers.IO) {
                 val data = quran.page(page)

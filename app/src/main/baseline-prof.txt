@@ -1,0 +1,18 @@
+# What the app compiles ahead of time when it is installed or updated, instead of after it has been used for a while: the
+# Mushaf and what it is drawn with, and the way to it. (Compose and the other libraries bring their own profiles.) Written
+# by hand, by package: a class added to these is covered.
+HSPLcom/example/mutqan/MainActivity;->**(**)**
+HSPLcom/example/mutqan/MutqanApp;->**(**)**
+HSPLcom/example/mutqan/quran/**->**(**)**
+HSPLcom/example/mutqan/ui/mushaf/**->**(**)**
+HSPLcom/example/mutqan/ui/components/**->**(**)**
+HSPLcom/example/mutqan/ui/navigation/**->**(**)**
+HSPLcom/example/mutqan/ui/theme/**->**(**)**
+HSPLcom/example/mutqan/ui/audio/**->**(**)**
+Lcom/example/mutqan/MainActivity;
+Lcom/example/mutqan/MutqanApp;
+Lcom/example/mutqan/quran/**;
+Lcom/example/mutqan/ui/mushaf/**;
+Lcom/example/mutqan/ui/components/**;
+Lcom/example/mutqan/ui/navigation/**;
+Lcom/example/mutqan/ui/theme/**;

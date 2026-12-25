@@ -1,21 +1,8 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# R8's rules for the release build. The libraries that need something kept (Room, Firebase, Credential Manager, OkHttp,
+# Media3, lifecycle) bring their own rules; the app itself makes nothing by its name.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Names stay as they are: the app's code is no secret, a crash report or an error message stays readable without a
+# mapping file for every release, and nothing that goes by a name can break. The speed comes from the optimizing, which
+# this leaves on.
+-dontobfuscate
+-keepattributes SourceFile,LineNumberTable

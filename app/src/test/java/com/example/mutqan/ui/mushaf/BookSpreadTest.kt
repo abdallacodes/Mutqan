@@ -59,6 +59,30 @@ class BookSpreadTest {
     }
 
     @Test
+    fun `a leaf let go at the very end of its turn lands there, however fast, and turns no second one`() {
+        val fast = 1000f
+        // Forward from pager page 8 (Mushaf pages 9 and 10): all the way over the pager is at 10 already, or a hair to
+        // either side of it.
+        for (at in listOf(9.999f, 10f, 10.001f)) {
+            assertEquals(10, SpreadSnap.target(at, 5000f, fast, 603, leaf = 8))
+            assertEquals(10, SpreadSnap.target(at, 0f, fast, 603, leaf = 8))
+        }
+        // Back from 10 the leaf that turns is the same one, the one after spread 8.
+        for (at in listOf(8.001f, 8f, 7.999f)) {
+            assertEquals(8, SpreadSnap.target(at, -5000f, fast, 603, leaf = 8))
+            assertEquals(8, SpreadSnap.target(at, 0f, fast, 603, leaf = 8))
+        }
+        // Put back where it was taken with a flick, it stays there: the leaf on the other side does not turn instead.
+        assertEquals(8, SpreadSnap.target(7.999f, -5000f, fast, 603, leaf = 8))
+        assertEquals(10, SpreadSnap.target(10f, 5000f, fast, 603, leaf = 8))
+        // Let go slowly before halfway it falls back, past halfway it goes over; a flick goes its way from anywhere.
+        assertEquals(8, SpreadSnap.target(8.9f, 0f, fast, 603, leaf = 8))
+        assertEquals(10, SpreadSnap.target(9.1f, 0f, fast, 603, leaf = 8))
+        assertEquals(10, SpreadSnap.target(8.3f, 5000f, fast, 603, leaf = 8))
+        assertEquals(8, SpreadSnap.target(9.7f, -5000f, fast, 603, leaf = 8))
+    }
+
+    @Test
     fun `a held turn keeps the point taken under the finger, the whole turn within the book's width`() {
         // A phone held sideways: each half 1212 pixels, the page about 670 wide.
         val spine = 1212f

@@ -2,6 +2,9 @@ package com.example.mutqan.ui.search
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -138,6 +141,13 @@ class VerseSearchViewModel(
         val juzPage: IntArray
     )
 
+    /**
+     * The text in the box, for the box itself. It is Compose state because [uiState], a flow, hands the text back a moment
+     * late: the box would then drop letters typed quickly, or put them in the wrong place.
+     */
+    var typed by mutableStateOf("")
+        private set
+
     private val query = MutableStateFlow("")
     private val scope = MutableStateFlow<SearchScope>(SearchScope.All)
     private val view = MutableStateFlow(ResultView.SURAH)
@@ -221,6 +231,7 @@ class VerseSearchViewModel(
     fun setQuery(text: String) {
         // Verses picked for a list or a group stay picked through several searches; a look-alike group is one search's.
         if (pickList.value == 0 && !pickingForGroup && text.trim() != query.value.trim()) chosen.value = emptySet()
+        typed = text
         query.value = text
     }
 
@@ -262,7 +273,7 @@ class VerseSearchViewModel(
 
     /** Sets the box to [text] if it is still empty (a search started from elsewhere). */
     fun start(text: String) {
-        if (query.value.isEmpty() && text.isNotBlank()) query.value = text
+        if (query.value.isEmpty() && text.isNotBlank()) setQuery(text)
     }
 
     fun setScope(value: SearchScope) {

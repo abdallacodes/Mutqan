@@ -149,6 +149,7 @@ import com.example.mutqan.ui.components.QuickPeekTarget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.example.mutqan.data.MushafViewerState
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import com.example.mutqan.ui.components.PaperOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
@@ -252,6 +253,8 @@ fun MushafViewerScreen(
     onOpenAudioStorage: () -> Unit = {},
     /** Opens the map of a juz (its quarters and the user's subjects). */
     onOpenJuz: (Int) -> Unit = {},
+    /** Opens a root of the words, when the search finds one by its letters. */
+    onOpenRoot: (Int) -> Unit = {},
     /** Opens a short quiz on the pages just read (offered every so many minutes of reading). */
     onOpenReadingQuiz: (Set<Int>) -> Unit = {},
     /** A break from reading in «فوانيس»: a calm sitting on the pages just read. */
@@ -337,6 +340,8 @@ fun MushafViewerScreen(
     var trailOpen by rememberSaveable { mutableStateOf(true) }
     var showTrailList by remember { mutableStateOf(false) }
     var showAlikes by remember { mutableStateOf(false) }
+    // The search lies over the page and stays as it was left, for going on to the next verse it found.
+    var searching by rememberSaveable { mutableStateOf(false) }
 
     // Cover mode: the text is hidden for reciting from memory, and a tap reveals one verse.
     var coverOn by rememberSaveable { mutableStateOf(start.cover) }
@@ -350,7 +355,7 @@ fun MushafViewerScreen(
             val left = 2 * ((currentPage - 1) / 2) + 1
             setOf(left, (left + 1).coerceAtMost(TOTAL_PAGES))
         } else setOf(currentPage),
-        paused = coverOn,
+        paused = coverOn || searching,
         keepGoing = { playback.playing }
     )
     // Kept as they change, for the next opening.
@@ -586,11 +591,12 @@ fun MushafViewerScreen(
         onDispose { view.keepScreenOn = false }
     }
     val window = context.findActivity()?.window
-    DisposableEffect(window, showHeader, colors.dark, bookOn, lampOn) {
+    val appBarsLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    DisposableEffect(window, showHeader, searching, appBarsLight, colors.dark, bookOn, lampOn) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        // In the book view the bar lies over the dark desk, not over the page.
-        controller?.isAppearanceLightStatusBars = !colors.dark && !bookOn && !lampOn
-        if (showHeader) {
+        // In the book view the bar lies over the dark desk, not over the page; the search has the app's own colours.
+        controller?.isAppearanceLightStatusBars = if (searching) appBarsLight else !colors.dark && !bookOn && !lampOn
+        if (showHeader || searching) {
             controller?.show(WindowInsetsCompat.Type.systemBars())
         } else {
             controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -598,7 +604,6 @@ fun MushafViewerScreen(
         }
         onDispose { }
     }
-    val appBarsLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     DisposableEffect(window) {
         onDispose {
             window?.let {
@@ -700,22 +705,39 @@ fun MushafViewerScreen(
                 val zoom = remember(pagerState) { PageZoomState(coroutineScope) }
                 val zoomed by remember(zoom) { derivedStateOf { zoom.zoomed } }
 
-                LaunchedEffect(pagerState.currentPage) {
-                    val n = pagerState.currentPage
-                    // With two pages the pager is at a spread (the two-page book at an even pager page). The place stays
-                    // on the page it was on while that page is in view, so going back to one page goes back to it; it
-                    // once moved to the spread's right-hand page whenever the view changed.
-                    val spread = when {
-                        bookSpread      -> n / 2
-                        useSpreadLayout -> n
-                        else            -> -1
+                // The place the whole screen goes by (its title, marks, quarter and the rest). In the book it changes when
+                // the leaf has landed: halfway through the turn, where the pager counts itself on the next page, all of
+                // that was worked out again while the leaf was in the air. The pager is read here and not in composition,
+                // which would do the same.
+                LaunchedEffect(pagerState, paperTurn) {
+                    snapshotFlow { if (paperTurn) pagerState.settledPage else pagerState.currentPage }.collect { n ->
+                        // With two pages the pager is at a spread (the two-page book at an even pager page). The place stays
+                        // on the page it was on while that page is in view, so going back to one page goes back to it; it
+                        // once moved to the spread's right-hand page whenever the view changed.
+                        val spread = when {
+                            bookSpread      -> n / 2
+                            useSpreadLayout -> n
+                            else            -> -1
+                        }
+                        currentPage = when {
+                            spread < 0                         -> n + 1
+                            (currentPage - 1) / 2 == spread    -> currentPage
+                            else                               -> 2 * spread + 1
+                        }.coerceIn(1, TOTAL_PAGES)
                     }
-                    currentPage = when {
-                        spread < 0                         -> n + 1
-                        (currentPage - 1) / 2 == spread    -> currentPage
-                        else                               -> 2 * spread + 1
-                    }.coerceIn(1, TOTAL_PAGES)
-                    zoom.reset()
+                }
+                LaunchedEffect(pagerState, zoom) { snapshotFlow { pagerState.currentPage }.collect { zoom.reset() } }
+
+                // The glass of the bars keeps still while a leaf turns or the book moves under it, and looks through again
+                // once it rests (see GlassBackdrop.hold).
+                if (bookOn) LaunchedEffect(pagerState, backdrop) {
+                    try {
+                        snapshotFlow { pagerState.isScrollInProgress }.collectLatest { moving ->
+                            if (moving) backdrop.hold(density, LayoutDirection.Ltr) else backdrop.letGo()
+                        }
+                    } finally {
+                        backdrop.letGo()
+                    }
                 }
 
                 // In the book view the desk lies under all the pages and stays where it is: the book moves over it, and
@@ -771,9 +793,10 @@ fun MushafViewerScreen(
                                 // The two-page book: two pages side by side, and the pages of the next spread ready to turn.
                                 pageSize                = if (bookSpread) HalfPage else PageSize.Fill,
                                 reverseLayout           = true,
-                                beyondViewportPageCount = if (bookSpread) 2 else 1,
+                                // The book keeps every page a turn can show ready on both sides.
+                                beyondViewportPageCount = if (bookOn) LeafTurn.PAGES_READY else 1,
                                 flingBehavior           = when {
-                                    bookSpread -> spreadFling
+                                    bookSpread -> spreadFling.pager
                                     paperTurn  -> PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = paperSettle)
                                     else       -> PagerDefaults.flingBehavior(state = pagerState)
                                 },
@@ -821,9 +844,11 @@ fun MushafViewerScreen(
                                         modifier = if (paperTurn) {
                                             Modifier.leafTurn(
                                                 pagerState, pageIndex, { grip.floatValue }, paperLook,
-                                                book = bookOn, spread = bookSpread, drawBack = !fill
+                                                book = bookOn, spread = bookSpread, drawBack = !fill,
+                                                keepPicture = { !fill && !zoom.zoomed }
                                             )
-                                        } else Modifier
+                                        } else Modifier,
+                                        untilWanted = { if (paperTurn) pagerState.awaitWanted(pageIndex, bookSpread) }
                                     )
                                 }
                             }
@@ -897,6 +922,7 @@ fun MushafViewerScreen(
                         title     = surahName.ifEmpty { pageBarLabel },
                         onBack    = onBack,
                         onTitle   = { showJump = true },
+                        onSearch  = { searching = true },
                         onMenu    = { menuOpen = true },
                         placeLine = placeLine,
                         modifier  = Modifier.weight(1f, fill = false),
@@ -918,6 +944,7 @@ fun MushafViewerScreen(
                         title     = surahName.ifEmpty { pageBarLabel },
                         onBack    = onBack,
                         onTitle   = { showJump = true },
+                        onSearch  = { searching = true },
                         onMenu    = { menuOpen = true },
                         placeLine = placeLine
                     )
@@ -1061,6 +1088,20 @@ fun MushafViewerScreen(
                 )
             }
         }
+
+        MushafSearchLayer(
+            visible = searching,
+            lowScreen = compactBars,
+            onOpen = { page, ayahId ->
+                searching = false
+                val here = hereNow()
+                val found = Place(page, ayahId ?: 0)
+                // Found on the page being read, it is only lit up: nothing was left that could be gone back to.
+                if (here.ayahId == 0 && pageInView(page)) goToPlace(found) else jumpTo(here, found)
+            },
+            onOpenRoot = onOpenRoot,
+            onClose = { searching = false }
+        )
     }
 
     if (menuOpen) {
@@ -1367,7 +1408,9 @@ private fun SinglePageView(
     onTap:    () -> Unit,
     modifier: Modifier = Modifier,
     /** How the page looks as a page of a book on a desk, or null to show the page alone, filling the screen. */
-    book:     BookLook? = null
+    book:     BookLook? = null,
+    /** Holds back loading the page's text (see MushafPageView). */
+    untilWanted: suspend () -> Unit = {}
 ) {
     val description = rememberPageDescription(quran, listOf(page))
     val toggleLabel = stringResource(R.string.mushaf_cd_toggle_bar)
@@ -1396,6 +1439,7 @@ private fun SinglePageView(
                     page     = page,
                     quran    = quran,
                     fonts    = fonts,
+                    untilWanted = untilWanted,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = if (boundOnLeft) MIDDLE_WIDTH else 0.dp, end = if (boundOnLeft) 0.dp else MIDDLE_WIDTH)
@@ -1562,7 +1606,8 @@ private fun PageImage(
     page:     Int,
     quran:    QuranRepository,
     fonts:    MushafFontManager,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    untilWanted: suspend () -> Unit = {}
 ) {
     val marks = LocalAyahMarks.current
 
@@ -1580,7 +1625,8 @@ private fun PageImage(
             onWordTap  = marks?.let { m -> { wordId, ayahId -> wordTap(m, wordId, ayahId) } },
             onWordLongPress = marks?.let { m -> { wordId, ayahId -> wordLongPress(m, wordId, ayahId) } },
             cover = marks?.cover,
-            quarterStarts = marks?.quarterStarts.orEmpty()
+            quarterStarts = marks?.quarterStarts.orEmpty(),
+            untilWanted = untilWanted
         )
         LocalPageRibbons.current[page]?.let { ribbon ->
             Icon(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
@@ -20,8 +21,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -29,8 +32,10 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /** The room a tab screen leaves at its bottom for the floating dock, so its last row can scroll clear of the glass. */
@@ -41,16 +46,47 @@ val LocalDockInset = compositionLocalOf { 0.dp }
  * blurred. Blur needs Android 12; before it the panel is simply tinted so much that nothing needs to show through.
  */
 @Stable
-class GlassBackdrop internal constructor(internal val source: GraphicsLayer) {
+class GlassBackdrop internal constructor(internal val source: GraphicsLayer, private val small: GraphicsLayer) {
     internal var origin by mutableStateOf(Offset.Zero)
 
+    /** A small picture of the screen behind, which the panes show instead of the live one while it is held (see [hold]). */
+    internal var held by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    /** The panes looking through this now; with none there is nothing to hold. */
+    internal var panes = 0
+
     val blurs: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    /**
+     * Keeps the panes showing the screen as it is now, until [letGo]. While something moves behind them every pane draws
+     * the whole screen again and blurs it in every frame, which a weak chip cannot keep up with; held, each blurs one
+     * still picture once. The picture is a quarter of the size: under the blur the difference cannot be seen.
+     */
+    suspend fun hold(density: Density, direction: LayoutDirection) {
+        val size = source.size
+        if (!blurs || panes == 0 || source.isReleased || size.width <= 0 || size.height <= 0) return
+        val picture = IntSize((size.width + HELD_SHRINK - 1) / HELD_SHRINK, (size.height + HELD_SHRINK - 1) / HELD_SHRINK)
+        small.record(density, direction, picture) {
+            scale(1f / HELD_SHRINK, 1f / HELD_SHRINK, pivot = Offset.Zero) { drawLayer(source) }
+        }
+        held = small.toImageBitmap()
+    }
+
+    /** The panes show the screen behind them live again. */
+    fun letGo() {
+        held = null
+    }
 }
+
+/** How many times smaller than the screen the picture held behind the glass is. */
+internal const val HELD_SHRINK = 4
 
 @Composable
 fun rememberGlassBackdrop(): GlassBackdrop {
     val source = rememberGraphicsLayer()
-    return remember(source) { GlassBackdrop(source) }
+    val small = rememberGraphicsLayer()
+    return remember(source, small) { GlassBackdrop(source, small) }
 }
 
 /** Marks the content a [FrostedPanel] sees through. [background] is painted first so the blur has a colour to mix with. */
@@ -84,6 +120,10 @@ fun FrostedPanel(
     SideEffect {
         frost.renderEffect = if (backdrop.blurs) BlurEffect(blurPx, blurPx, TileMode.Clamp) else null
     }
+    DisposableEffect(backdrop) {
+        backdrop.panes++
+        onDispose { backdrop.panes-- }
+    }
     Box(
         modifier = modifier
             .shadow(
@@ -95,9 +135,11 @@ fun FrostedPanel(
             .onGloballyPositioned { origin = it.positionInRoot() }
             .drawBehind {
                 if (backdrop.blurs) {
+                    val held = backdrop.held
                     frost.record(this, layoutDirection, IntSize(size.width.toInt(), size.height.toInt())) {
                         translate(left = backdrop.origin.x - origin.x, top = backdrop.origin.y - origin.y) {
-                            drawLayer(backdrop.source)
+                            if (held == null) drawLayer(backdrop.source)
+                            else drawImage(held, dstSize = IntSize(held.width * HELD_SHRINK, held.height * HELD_SHRINK))
                         }
                     }
                     drawLayer(frost)

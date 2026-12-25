@@ -67,7 +67,9 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = false
+            // R8 makes the code smaller and faster, which a slow device feels. Names are kept (see proguard-rules.pro), and
+            // resources are left as they are.
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
