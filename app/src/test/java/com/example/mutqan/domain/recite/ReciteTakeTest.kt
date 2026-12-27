@@ -684,6 +684,34 @@ class ReciteTakeTest {
     }
 
     @Test
+    fun `a verse's last word that was recited to them is not asked for once they go on in the next verse`() {
+        val doubted = held(place(1, 1, 1, 9)).backTo(10, given = 10).hear(place(1, 1, 1, 9)).hear(place(1, 2, 1)).hear(doubt(WordAt(1, 1, 10), ReviewKind.MISSED, sure = false))
+        val on = doubted.hear(place(1, 2, 1, 2)).hear(Heard.Time(3_000, 2_500)).hear(Heard.Time(6_000, 5_500))
+        assertEquals(on.review.toString(), 0, on.review.size)
+        assertEquals(0, on.hear(doubt(WordAt(1, 1, 10), ReviewKind.MISSED)).review.size)
+    }
+
+    @Test
+    fun `what they said while it was still being recited to them is not held against them`() {
+        val told = held(place(1, 1, 1, 5)).backTo(6, given = 10).begunAlready()
+        assertTrue("of the word due only the end was heard", told.hear(place(1, 1, 1, 7)).hear(doubt(WordAt(1, 1, 6))).review.isEmpty())
+        val on = told.hear(place(1, 2, 8, 9)).hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED))
+        assertEquals("they were far on already", 20, on.at)
+        assertEquals(0, on.strays)
+        assertTrue(on.review.isEmpty())
+    }
+
+    @Test
+    fun `who begins before the word that was recited to them has to say it`() {
+        val before = held(place(1, 1, 1, 5)).backTo(6, given = 10).hear(place(1, 1, 2, 3))
+        assertEquals(6, before.due)
+        assertEquals("they said it", 7, before.hear(place(1, 1, 2, 7)).at)
+        val without = before.hear(place(1, 1, 2, 5)).hear(place(1, 1, 7, 8)).hear(Heard.Time(3_000, 2_500)).hear(Heard.Time(6_000, 5_500))
+        assertEquals("it is due still", 6, without.due)
+        assertEquals(6, without.review.single().firstWordId)
+    }
+
+    @Test
     fun `a word found to have been said after all is not doubted again`() {
         val t = held(place(1, 1, 1, 5)).backTo(6).saidAll(6, on = 9)
         assertEquals(8, t.at)

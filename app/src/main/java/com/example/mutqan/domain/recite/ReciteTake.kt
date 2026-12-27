@@ -500,10 +500,13 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         )
     }
 
-    /** The reader had begun while it was still being recited to them, so that their first word or two were heard in part or not at all. */
+    /**
+     * The reader had begun while it was still being recited to them, when nothing is listened to: their first words were heard in
+     * part or not at all, and are not held against them.
+     */
     fun begunAlready(): ReciteTake {
         if (now.must.isEmpty()) return this
-        val last = ids.after(ids.after(now.must.last))
+        val last = (1..UNHEARD).fold(now.must.last) { word, _ -> if (word >= ids.end) word else ids.after(word) }
         return with(now.copy(must = now.must.first..last, upTo = last, joined = now.must.first..now.must.first, half = true))
     }
 
@@ -536,7 +539,12 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
         val fit = fitOf(start, to, place.off)
         val spot = start to to
-        val heard = now.copy(read = kept, fit = fit, waits = null, place = spot, voice = now.voice.takeIf { spot == now.place }, upTo = if (to < now.must.first) 0 else now.upTo)
+        // Who begins before the word that was recited to them has to say it. The place they had come to may only be named once more.
+        val begunBefore = to < now.must.first && to != at
+        val heard = now.copy(
+            read = kept, fit = fit, waits = null, place = spot, voice = now.voice.takeIf { spot == now.place },
+            upTo = if (begunBefore) 0 else now.upTo, must = if (begunBefore) now.must.first..now.must.first else now.must
+        )
         // It goes on from words held before.
         val held = now.held
         val joins = held != null && start !in kept && start > held.first && (start in held || ids.before(start) == held.last)
@@ -585,7 +593,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             joined = joined,
             earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null, lead = IntRange.EMPTY,
             saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying },
-            must = if (to < now.must.first) now.must else IntRange.EMPTY,
+            must = if (to < now.must.first) heard.must else IntRange.EMPTY,
             anchored = now.anchored || ids.count((if (inOrder) now.stretch else from)..to) >= HELD_FAR
         )
         if (inOrder) return with((if (apart) on.moved(from) else on).copy(read = kept + (from..end)))
@@ -627,7 +635,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     private fun isSpoilt(start: Int, to: Int): Boolean {
         val fit = now.fit ?: return false
-        return !now.must.isEmpty() && to >= now.must.first && fit.start == start && fit.worse >= MISFIT &&
+        return !now.half && !now.must.isEmpty() && to >= now.must.first && fit.start == start && fit.worse >= MISFIT &&
             start <= now.must.first && fit.words >= ids.count(start..now.must.first)
     }
 
@@ -715,6 +723,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     private fun slipped(doubt: String? = null): Slip? {
         val before = now.slip
         if (at == 0 || ids.endsSurah(at)) return null
+        // They began unheard: until they are found again it is not known what they say.
+        if (now.half && !now.must.isEmpty()) return null
         if (before?.word != ids.after(at)) return Slip(ids.after(at), doubt)
         if (before.calmed) return before.copy(doubt = doubt, calmed = false, short = false)
         return if (doubt == null && before.doubt != null) before.copy(doubt = null) else before
@@ -828,6 +838,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val HELD_NEAR = 2
         const val HELD_FAR = 5
         const val HELD_UNCLEAR = 8
+        /** So many words may have been said unheard, while others were still being recited to the reader. */
+        const val UNHEARD = 12
         const val SAID_OVER = 4
         /** So many words back is no other place, but a start to come to the word due. */
         const val RUN_UP = 12

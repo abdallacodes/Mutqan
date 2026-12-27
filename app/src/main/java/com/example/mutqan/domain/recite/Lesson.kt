@@ -41,8 +41,8 @@ class Lesson<P>(
     private val held = HashMap<String, Int>()
     /** Doubts about what a new ear was given of old. */
     private val old = HashSet<String>()
-    /** He has just recited, and nothing was heard of the reader since. */
-    private var hasTold = false
+    /** He has just recited: a voice in the next so many pieces had begun before he ended. */
+    private var ending = 0
 
     /** The first try at a word that went wrong: what was [heard], and whether the listener was [sure] of it then. [told]: the word has been recited to them since. */
     private class Trouble<P>(val due: Int, val sure: Boolean, val told: Boolean = false) {
@@ -66,9 +66,12 @@ class Lesson<P>(
     /** The next [piece] of sound; [time] is what the meter says with it. Returns what the sheikh does aloud, if anything. */
     suspend fun hear(piece: P, time: Heard.Time): Sheikh.Act? {
         ready()
-        if (hasTold) {
-            hasTold = false
-            if (time.quietMs == 0L) take = take.begunAlready()
+        if (ending > 0) {
+            ending--
+            if (time.quietMs == 0L) {
+                ending = 0
+                take = take.begunAlready()
+            }
         }
         val before = take
         val wait = waiting
@@ -166,7 +169,7 @@ class Lesson<P>(
                 if (wait == null) anew(act.due)
                 trouble = Trouble(act.due, sure = trouble?.sure == true, told = true)
                 take = take.backTo(act.due, given = act.words.last)
-                hasTold = true
+                ending = ENDING
                 log.told(act.due, act.words.last)
                 log.follow(take)
                 act
@@ -335,6 +338,8 @@ class Lesson<P>(
         const val KNOCK_MS = 700L
         /** Without a pause for so long after a knock, the reader reads on. */
         const val READS_ON_MS = 3_000L
+        /** In tenths of a second: how soon after he ended a voice must be one that had begun before. */
+        const val ENDING = 3
         /** In tenths of a second: what is heard of a word before the meter calls it a voice; and the sound kept, 20 to 40 seconds. */
         const val BEGINNING = 4
         const val LENGTH = 200
