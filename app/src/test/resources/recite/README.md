@@ -10,6 +10,7 @@ loudness only: there is no sound here and no way back to it. Made in December 20
 | `whole-surahs` | Qaf, al-Hashr and an-Naba by four well-known reciters (al-Minshawi, as-Sudais, ash-Shuraym, ash-Shatri), 77 minutes without a fault |
 | `short-sessions` | 180 passages of two or three verses cut from those. 96 with one planted fault: another word (`wrong`), one that sounds somewhat like the word due (`similar`), one word left out (`omit`), three (`omit3`), a verse (`skip`), a word too many (`added`). 72 without: as recited (`clean`), words said over (`again`), begun again (`restart`), a pause to think (`think`). 12 where the reader corrects a wrong word at once (`fixed`). Half as in the studio, half with the sound of a room |
 | `closing` | 23 stops after a verse with «صدق الله العظيم», in the reciter's own voice or an ordinary speaking one |
+| `last-words` | 24 verses of Yasin and al-Mulk by the same four reciters, each with its last word as recited (`good`), left out (`omit`) or replaced by another verse's last word unlike it (`wrong`), after which the reader goes on into the next verse (`-on`) or stops for 4 seconds (`-stop`) |
 | `words` | How many words each verse has: a line for each surah |
 
 Each recitation begins with a line `# id kind condition fault fault-ms from seconds`: the word where the fault is (`-` for

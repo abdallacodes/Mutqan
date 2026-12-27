@@ -77,6 +77,32 @@ class ReciteTakeTest {
         assertTrue(t.reviewWords.isEmpty())
     }
 
+    /** The listener suspected something at [at], and then could not judge it. */
+    private fun unjudged(at: WordAt, kind: ReviewKind = ReviewKind.OTHER) =
+        arrayOf(doubt(at, kind, sure = false), doubt(at, kind, sure = false, over = true).copy(unjudged = true))
+
+    @Test
+    fun `what the listener cannot judge counts at a verse's last word`() {
+        val before = take(place(2, 1, 1, 4), doubt(WordAt(2, 1, 4), sure = false), place(2, 2, 1, 2))
+        assertTrue(before.review.isEmpty())
+        val other = before.hear(unjudged(WordAt(2, 1, 4)).last())
+        assertEquals(listOf(ReviewItem(ReviewKind.OTHER, 11, 11)), other.review)
+        assertEquals("the reader is told", other.review.single(), other.newsSince(before))
+        val missed = take(place(2, 1, 1, 3), place(2, 2, 1, 2), *unjudged(WordAt(2, 1, 4), ReviewKind.MISSED))
+        assertEquals(listOf(ReviewItem(ReviewKind.MISSED, 11, 11)), missed.review)
+        assertTrue("put right after all", other.hear(doubt(WordAt(2, 1, 4), sure = false, over = true)).review.isEmpty())
+    }
+
+    @Test
+    fun `what the listener cannot judge is no mistake elsewhere`() {
+        val read = arrayOf(place(2, 1, 1, 4), place(2, 2, 1, 3))
+        assertTrue("within a verse", take(*read, *unjudged(WordAt(2, 1, 3))).review.isEmpty())
+        assertTrue("where one begins", take(*read, *unjudged(WordAt(2, 2, 1))).review.isEmpty())
+        assertTrue("never suspected", take(*read, unjudged(WordAt(2, 1, 4)).last()).review.isEmpty())
+        assertTrue("something added", take(*read, *unjudged(WordAt(2, 1, 4), ReviewKind.EXTRA)).review.isEmpty())
+        assertTrue("before the first word heard", take(place(2, 2, 1, 3), *unjudged(WordAt(2, 1, 4))).review.isEmpty())
+    }
+
     @Test
     fun `a verse passed over is one item, stays covered, and ends before its number`() {
         val t = take(place(1, 1, 1, 3), place(1, 2, 1), place(2, 1, 1, 2), doubt(WordAt(1, 2, 1), ReviewKind.MISSED))
@@ -482,6 +508,7 @@ class ReciteTakeTest {
         assertEquals(null, heard(sadaqa, errorClass = "vowel_other"))
         assertTrue(heard(null, state = "confirmed")!!.sure)
         assertTrue(heard(null, state = "uncertain")!!.over)
+        assertEquals("only what it gives up on is not judged", listOf("uncertain"), listOf("suspected", "confirmed", "resolved", "uncertain").filter { heard(null, state = it)!!.unjudged })
     }
 
     private fun sound(loud: Float) = FloatArray(1600) { if (it % 2 == 0) loud else -loud }

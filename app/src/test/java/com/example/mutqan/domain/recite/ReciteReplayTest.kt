@@ -64,10 +64,30 @@ class ReciteReplayTest {
         println("Faults: tinted ${tinted.size} of ${faults.size}, told ${told.size}, half of them within $after ms, kept $kept")
         assertEquals(96, faults.size)
         assertTrue("${tinted.size} faults tinted", tinted.size >= 73)
-        assertTrue("told of ${told.size} faults", told.size >= 59)
+        assertTrue("told of ${told.size} faults", told.size >= 60)
         assertTrue("$kept faults kept", kept >= 65)
         assertTrue("half of them only after $after ms", after <= 2_850)
     }
+
+    @Test
+    fun `a verse's last word left out, or another said, is told as the reader goes on`() {
+        val by = lastWords()
+        fun told(kind: String) = by.getValue(kind).count { o -> o.told.any { o.session.word in it.second } }
+        val omitted = told("omit-on")
+        val wrong = told("wrong-on")
+        val good = listOf("good-on", "good-stop").sumOf(::told)
+        println("Last words, reading on: told $omitted left out and $wrong wrong of 24 each, $good right ones of 48")
+        assertTrue("told of $omitted left out", omitted >= 23)
+        assertTrue("told of $wrong wrong", wrong >= 24)
+        assertEquals(0, good)
+    }
+
+    /** Verses of Yasin and al-Mulk: the last word right, left out or another, and the reader goes on or stops there; 24 of each. */
+    private fun lastWords() = replay("last-words").groupBy { it.session.kind }.onEach { assertEquals(it.key, 24, it.value.size) }
+
+    private val Session.word get() = ids.of(at)
+
+    private operator fun ReviewItem.contains(word: Int) = word in firstWordId..lastWordId
 
     @Test
     fun `closing words leave no mark on a verse not begun`() {

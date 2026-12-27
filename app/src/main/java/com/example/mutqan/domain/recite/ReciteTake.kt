@@ -57,6 +57,8 @@ class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
 
     fun isFirst(wordId: Int): Boolean = wordId == firstWord[ayahOf(wordId)]
 
+    fun isLast(wordId: Int): Boolean = wordId == lastOf(ayahOf(wordId))
+
     fun isSameSurah(a: Int, b: Int): Boolean = surahOf[ayahOf(a)] == surahOf[ayahOf(b)]
 
     /** The word read before [wordId], which may be the last of the verse before; 0 before the first of all. */
@@ -146,9 +148,9 @@ sealed interface Heard {
     ) : Heard
 
     /**
-     * A possible mistake at [at]. It counts once [sure]; [over] says it was none (the reader put it right, or it could not
-     * be judged). [id] is the same each time it is spoken of. [closing]: what was heard there is «صدق الله العظيم».
-     * [sounds]: what was heard and what was due, null when nothing was heard there.
+     * A possible mistake at [at]. It counts once [sure]; [over] says it was none, since the reader put it right, or that it
+     * could not be judged ([unjudged]). [id] is the same each time it is spoken of. [closing]: what was heard there is
+     * «صدق الله العظيم». [sounds]: what was heard and what was due, null when nothing was heard there.
      */
     data class Doubt(
         val id: String,
@@ -157,7 +159,8 @@ sealed interface Heard {
         val sure: Boolean,
         val over: Boolean,
         val closing: Boolean = false,
-        val sounds: Sounds? = null
+        val sounds: Sounds? = null,
+        val unjudged: Boolean = false
     ) : Heard {
         companion object {
             /**
@@ -174,7 +177,7 @@ sealed interface Heard {
                 val sure = state == "confirmed" || isDue
                 val closing = heard != null && isClosing(heard, due.orEmpty())
                 val sounds = if (due.isNullOrEmpty() || heard.isNullOrEmpty()) null else Sounds(due, heard)
-                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing, sounds)
+                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing, sounds, unjudged = !sure && state == "uncertain")
             }
 
             /** Some verses have these words themselves. */
@@ -216,6 +219,9 @@ sealed interface Heard {
  * is only tinted at first. The reader is told ([Certainty.SURE]) once it has stood for [SURE_MS] or the listener confirms it.
  * When the listener takes its doubt back that clock stops, but the tint stays until the word is said or passed over: it often
  * comes back to its doubt a moment later, and a mark that blinks is worse than one that waits.
+ *
+ * The listener judges a word by those after it. After a verse's last word these are of the next verse, and it often gives up on
+ * a doubt that was right: so there, one it cannot judge counts ([isLeftAtEnd]).
  *
  * Many end with «صدق الله العظيم», wherever they stop. To the listener that is a wrong start of the next verse, which the
  * reader never began: it leaves no mark there.
@@ -512,7 +518,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         // The listener begins anew at the verse gone back to, and misses there what had been said before.
         val saidBefore = d.kind == ReviewKind.MISSED && word in now.done
         if ((now.rest != null || saidBefore) && d.id !in now.doubts) return with(now.copy(past = now.past + d.id))
-        if (d.over || word == 0 || word < now.earliest) {
+        val left = isLeftAtEnd(d, word)
+        if (d.over && !left || word == 0 || word < now.earliest) {
             val slip = now.slip?.let { if (it.doubt == d.id || it.word == word) it.takenBack() else it }
             val gaps = if (d.over && d.kind == ReviewKind.MISSED && word != 0) gapsAt(word) else emptySet()
             return if (d.id in now.doubts || slip != now.slip || gaps.isNotEmpty()) {
@@ -520,7 +527,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             } else this
         }
         val sureBefore = now.doubts[d.id]?.sure == true
-        val doubted = Doubted(d.kind, word, d.sure || sureBefore)
+        val doubted = Doubted(d.kind, word, d.sure || left || sureBefore)
         return with(
             now.copy(
                 read = if (sureBefore) read else unopened(read, doubted, now.stretch),
@@ -529,6 +536,14 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             )
         )
     }
+
+    /**
+     * The listener suspected a verse's last [word] to be left out or another, and then could not judge it. In 84 faultless
+     * recitations it never suspected one that the reader had come to, so its suspicion is taken for right. Elsewhere in a
+     * verse such doubts come of good recitation too.
+     */
+    private fun isLeftAtEnd(d: Heard.Doubt, word: Int): Boolean =
+        d.unjudged && d.id in now.doubts && d.kind != ReviewKind.EXTRA && word != 0 && ids.isLast(word) && cameTo(word)
 
     /** The gaps seen here around [word]. The listener, who doubted it too and thought better of it, may place it a word or two aside. */
     private fun gapsAt(word: Int): Set<String> {
