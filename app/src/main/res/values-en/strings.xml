@@ -1664,6 +1664,13 @@
     <string name="recite_buzz_hint">The place is tinted first; the phone buzzes a moment later if you have not put it right</string>
     <string name="recite_knock">A soft sound at a place to review</string>
     <string name="recite_knock_hint">Two knocks on wood, for when the phone stands before you and its buzz is not felt</string>
+    <string name="recite_sheikh">Sheikh mode</string>
+    <string name="recite_sheikh_hint">Recite without looking or touching. He knocks at a mistake for you to say it again; after two tries he recites it from a little before, in the voice of %1$s, and you go on.</string>
+    <string name="recite_sheikh_recites">The sheikh is reciting. Listen…</string>
+    <string name="recite_sheikh_again">Say it again from here</string>
+    <string name="recite_sheikh_away">You went on in %1$s %2$d. Go back to your place in %3$s %4$d</string>
+    <string name="recite_sheikh_no_voice">The sheikh\'s voice could not be fetched from the internet, so the word will be shown instead.</string>
+    <string name="recite_sheikh_muted">Your phone\'s media volume is off, so you will not hear the sheikh.</string>
     <string name="recite_download">Download (%1$d MB)</string>
     <string name="recite_downloading">Downloading: %1$d of %2$d MB</string>
     <string name="recite_download_failed">The download failed. Check the connection and try again.</string>

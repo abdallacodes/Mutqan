@@ -42,11 +42,15 @@ class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.E
     private val marked = LinkedHashMap<Int, ReviewItem>()
     private val byHand = HashSet<Int>()
     private val doubts = HashMap<Pair<ReviewKind, Int>, Heard.Doubt>()
+    /** With a [Sheikh]: the words he had the reader say again, those he then recited himself, and all that were heard from him. */
+    private val insisted = HashSet<Int>()
+    private val told = HashSet<Int>()
+    private val given = HashSet<Int>()
 
     val words: Int get() = take.wordsRead - ids.count(cue)
 
     /** The reader looked at a verse, or asked for a word. */
-    val isHelped: Boolean get() = byHand.isNotEmpty() || take.prompted.isNotEmpty()
+    val isHelped: Boolean get() = byHand.isNotEmpty() || take.prompted.isNotEmpty() || told.isNotEmpty()
 
     fun follow(take: ReciteTake) {
         if (take.review != this.take.review) for (place in take.review) if (place.isKept) marked[place.firstWordId] = place
@@ -66,17 +70,37 @@ class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.E
     /** The user uncovered this verse to look at it: saying it then shows nothing about their memory. */
     fun shownByHand(ayahId: Int) { byHand += ayahId }
 
-    /** A mark that went while its words were not said was none: the reader had gone elsewhere, or the listener thought better of it. */
+    /** The sheikh had the reader say [word] again. */
+    fun insisted(word: Int) { insisted += word }
+
+    /** He recited [word], which the reader did not find, and those after it up to [last]: they say these after him. */
+    fun told(word: Int, last: Int) {
+        told += word
+        given += word..last
+    }
+
+    /** They had said [word] well after all. */
+    fun cleared(word: Int) {
+        marked.values.removeAll { abs(it.firstWordId - word) <= BESIDE }
+        insisted -= word
+    }
+
+    /**
+     * A mark that went while its words were not said was none: the reader had gone elsewhere, or the listener thought better of
+     * it. Not so where a sheikh insisted on them. And who said them only after he had recited them has not put them right.
+     */
     fun places(): List<NotedPlace> {
-        val left = take.review.filter { it.isKept }
+        val left = take.review.filter { it.isKept }.toMutableList()
         val right = ArrayList<ReviewItem>()
         for (item in marked.values) {
             if ((left + right).any { it.touches(item) }) continue
-            if ((item.firstWordId..item.lastWordId).all { ids.isMarker(it) || it in take.read }) right += item
+            val words = (item.firstWordId..item.lastWordId).filter { !ids.isMarker(it) }
+            if (words.any { it in told } || item.firstWordId in insisted && !take.read.containsAll(words)) left += item
+            else if (take.read.containsAll(words)) right += item
         }
         val slips = left.map { NotedPlace(it, putRight = false) } + right.map { NotedPlace(it, putRight = true) }
-        val others = runs(take.prompted).map { ReviewItem(ReviewKind.PROMPTED, it.first, it.last) } +
-            take.paused.map { ReviewItem(ReviewKind.PAUSED, it, it) }
+        val others = runs(take.prompted + told).map { ReviewItem(ReviewKind.PROMPTED, it.first, it.last) } +
+            (take.paused - told).map { ReviewItem(ReviewKind.PAUSED, it, it) }
         return (slips + others.filter { o -> slips.none { it.item.touches(o) } }.map { NotedPlace(it, putRight = false) })
             .sortedBy { it.item.firstWordId }
     }
@@ -108,12 +132,13 @@ class ReciteLog(private val ids: WordIds, private val cue: IntRange = IntRange.E
 
     /** Whether the word was said from memory; a verse's number is always taken for said. */
     fun saidFromMemory(wordId: Int): Boolean =
-        ids.isMarker(wordId) || wordId in take.read && wordId !in cue && wordId !in take.prompted && ids.ayahOf(wordId) !in byHand
+        ids.isMarker(wordId) || wordId in take.read && wordId !in cue && wordId !in take.prompted && wordId !in given && ids.ayahOf(wordId) !in byHand
 
     private val ReviewItem.isKept get() = certainty != Certainty.PASSING
 
     private companion object {
         const val PASSED_OVER = 3
+        const val BESIDE = 2
     }
 }
 

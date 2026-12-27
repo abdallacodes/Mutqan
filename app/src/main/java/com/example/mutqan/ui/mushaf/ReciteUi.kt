@@ -54,6 +54,10 @@ internal fun ReciteSheet(
     onBuzz: (Boolean) -> Unit,
     knock: Boolean,
     onKnock: (Boolean) -> Unit,
+    sheikh: Boolean,
+    onSheikh: (Boolean) -> Unit,
+    /** The name of the reciter whose voice he has. */
+    sheikhVoice: String,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
@@ -90,8 +94,12 @@ internal fun ReciteSheet(
                     )
                 }
                 Column {
-                    SignalSwitch(stringResource(R.string.recite_buzz), stringResource(R.string.recite_buzz_hint), buzz, onBuzz)
-                    SignalSwitch(stringResource(R.string.recite_knock), stringResource(R.string.recite_knock_hint), knock, onKnock)
+                    SignalSwitch(stringResource(R.string.recite_sheikh), stringResource(R.string.recite_sheikh_hint, sheikhVoice), sheikh, onSheikh)
+                    // He knocks, and the phone buzzes with it, whatever is chosen here.
+                    if (!sheikh) {
+                        SignalSwitch(stringResource(R.string.recite_buzz), stringResource(R.string.recite_buzz_hint), buzz, onBuzz)
+                        SignalSwitch(stringResource(R.string.recite_knock), stringResource(R.string.recite_knock_hint), knock, onKnock)
+                    }
                 }
                 Fact(Icons.Filled.Info, stringResource(R.string.recite_limits))
             } else {

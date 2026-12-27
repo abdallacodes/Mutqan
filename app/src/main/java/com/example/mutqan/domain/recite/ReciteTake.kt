@@ -174,11 +174,16 @@ sealed interface Heard {
                     "added_word" -> ReviewKind.EXTRA
                     else -> return null
                 }
-                val sure = state == "confirmed" || isDue
+                val whole = errorClass != "wrong_word" || due == null || heard == null || heard + NUN != due
+                val sure = whole && (state == "confirmed" || isDue)
                 val closing = heard != null && isClosing(heard, due.orEmpty())
                 val sounds = if (due.isNullOrEmpty() || heard.isNullOrEmpty()) null else Sounds(due, heard)
-                return Doubt(id, kind, at, sure, over = !sure && state != "suspected", closing, sounds, unjudged = !sure && state == "uncertain")
+                val over = !sure && (state != "suspected" || !whole)
+                return Doubt(id, kind, at, sure, over, closing, sounds, unjudged = over && whole && state == "uncertain")
             }
+
+            /** The ن of a tanween. The listener often misses it before a hamza, and a word is no other for want of it. */
+            private const val NUN = "\u0646"
 
             /** Some verses have these words themselves. */
             private fun isClosing(heard: String, due: String): Boolean =
@@ -228,6 +233,9 @@ sealed interface Heard {
  *
  * A reader who is stuck may ask for the next word ([prompt]). It is shown before it is said, and from then on it is not
  * marked, whatever is said there: nothing about it comes from memory any more.
+ *
+ * With a [Sheikh] the recitation stays where it is ([stays]): a reader who goes on elsewhere is not followed, it is only counted
+ * ([strays]), and he can have them say a word again ([backTo]).
  */
 class ReciteTake private constructor(private val ids: WordIds, private val now: Now) {
 
@@ -263,7 +271,21 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val closed: Int = 0,
         /** The words the reader asked for, the latest last, and those that were due when they had been silent for [LOST_MS]. */
         val prompted: Set<Int> = emptySet(),
-        val waited: Set<Int> = emptySet()
+        val waited: Set<Int> = emptySet(),
+        /** The recitation stays where it is, once the reader is known to be there ([anchored]): so many words in a row were heard. */
+        val stays: Boolean = false,
+        val anchored: Boolean = false,
+        val strays: Int = 0,
+        val strayedTo: Int = 0,
+        /** The word to be said again, and up to where the reader may go on instead, since they were just told what is there. */
+        val must: IntRange = IntRange.EMPTY,
+        /** The word that was found to have been said after all: it is not doubted again. */
+        val granted: Int = 0,
+        /** Words just recited to the reader, who joined in after them: they are not left out. [half]: nor said wrong, they were being said already. */
+        val joined: IntRange = IntRange.EMPTY,
+        val half: Boolean = false,
+        /** The last word they may join in with, as long as they have said none from before the one due. */
+        val upTo: Int = 0
     ) {
         /** The reader has gone on elsewhere, from [word] on. */
         fun moved(word: Int) = copy(moves = moves + 1, went = word)
@@ -313,11 +335,15 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         fun takenBack(): Slip? = if (sure) this else if (shown) copy(doubt = null, since = null, calmed = true) else null
     }
 
-    /** [cue]: words the page shows, which the reader is to go on from: the word after them is due. */
-    constructor(ids: WordIds, cue: IntRange = IntRange.EMPTY) : this(
+    /**
+     * [cue]: words the page shows, which the reader is to go on from: the word after them is due. [stays]: they are not followed
+     * elsewhere.
+     */
+    constructor(ids: WordIds, cue: IntRange = IntRange.EMPTY, stays: Boolean = false) : this(
         ids,
-        if (cue.isEmpty()) Now()
+        if (cue.isEmpty()) Now(stays = stays)
         else Now(
+            stays = stays, anchored = stays,
             read = cue.toSet(), stretch = cue.first, earliest = cue.first,
             at = if (ids.isMarker(cue.last)) cue.last - 1 else cue.last, done = cue,
             lead = ids.fromVerseBefore(cue.first) until cue.first
@@ -347,6 +373,13 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** The first word they said there, the last time they did; 0 before. */
     val went: Int get() = now.went
+
+    /** How many times a reader who is not followed went on elsewhere, and the first word they said there the last time. */
+    val strays: Int get() = now.strays
+    val strayedTo: Int get() = now.strayedTo
+
+    /** The word to be said next, 0 before any is heard. */
+    val due: Int get() = if (!now.must.isEmpty()) now.must.first else if (at == 0) 0 else ids.after(at)
 
     /** The words shown to the reader because they asked, the latest last. */
     val prompted: Set<Int> get() = now.prompted
@@ -444,7 +477,48 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             Now(
                 read = read, doubts = now.doubts, stretch = stretch, earliest = now.earliest, at = word,
                 moves = now.moves, went = now.went, rest = Rest(), done = if (word == 0) IntRange.EMPTY else stretch..word,
-                past = now.past, prompted = prompted, waited = now.waited
+                past = now.past, prompted = prompted, waited = now.waited,
+                stays = now.stays, anchored = now.anchored, strays = now.strays, strayedTo = now.strayedTo, granted = now.granted
+            )
+        )
+    }
+
+    /**
+     * The reader is to say [word] again: what they said from there on counts no more. They may begin a little before it. When
+     * the words up to [given] have just been recited to them, they may go on from any of these, or after them.
+     */
+    fun backTo(word: Int, given: Int = 0): ReciteTake {
+        val again = now.doubts.filterValues { it.word >= word || it.own }.keys
+        val kept = if (at < word) read else read - (word..at + 1).toSet()
+        val back = with(now.copy(read = kept, doubts = now.doubts - again, past = now.past + again)).backAt(ids.before(word)).now
+        val first = if (back.stretch == 0) word else back.stretch
+        return with(
+            back.copy(
+                must = word..(if (given == 0) word else ids.after(given)), joined = IntRange.EMPTY, half = false,
+                upTo = if (given == 0) 0 else ids.after(given), lead = ids.fromVerseBefore(first) until first, rest = null
+            )
+        )
+    }
+
+    /** The reader had begun while it was still being recited to them, so that their first word or two were heard in part or not at all. */
+    fun begunAlready(): ReciteTake {
+        if (now.must.isEmpty()) return this
+        val last = ids.after(ids.after(now.must.last))
+        return with(now.copy(must = now.must.first..last, upTo = last, joined = now.must.first..now.must.first, half = true))
+    }
+
+    /** The reader may go on from here as they like. */
+    fun letGo(): ReciteTake = if (now.must.isEmpty()) this else with(now.copy(must = IntRange.EMPTY))
+
+    /** They had said [word] after all, which was due, and those up to [on], where they went on. */
+    fun saidAll(word: Int, on: Int): ReciteTake {
+        val last = if (at >= word || on == 0) word else maxOf(word, ids.before(on))
+        val end = if (ids.isLast(last)) last + 1 else last
+        val cleared = now.doubts.filterValues { it.word in word - BESIDE..last }.keys
+        return with(
+            now.copy(
+                read = read + (word..end), at = maxOf(at, last), must = IntRange.EMPTY, held = null, slip = null,
+                doubts = now.doubts - cleared, past = now.past + cleared, granted = word
             )
         )
     }
@@ -462,50 +536,99 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
         val fit = fitOf(start, to, place.off)
         val spot = start to to
-        val heard = now.copy(read = kept, fit = fit, waits = null, place = spot, voice = now.voice.takeIf { spot == now.place })
+        val heard = now.copy(read = kept, fit = fit, waits = null, place = spot, voice = now.voice.takeIf { spot == now.place }, upTo = if (to < now.must.first) 0 else now.upTo)
         // It goes on from words held before.
         val held = now.held
         val joins = held != null && start !in kept && start > held.first && (start in held || ids.before(start) == held.last)
         val from = if (held != null && joins) held.first else start
         val inOrder = from in kept || ids.before(from) in kept
         val leads = !inOrder && from in now.lead
+        val far = now.stays && now.anchored && to < runUp()
         val enough = when {
+            far -> HELD_FAR
             at == 0 || kept.isEmpty() || leads -> if (ids.isFirst(from)) 1 else HELD_NEAR
             inOrder -> 1
-            from > at && ids.count(at + 1 until from) <= NEAR -> HELD_NEAR
+            joinsIn(from) || from > at && ids.count(at + 1 until from) <= NEAR && !isPast(from) -> HELD_NEAR
             place.off <= CLEAR -> HELD_FAR
             else -> HELD_UNCLEAR
         }
         val words = ids.count(from..to)
         val elsewhere = now.strayed || (held != null && held.first != from)
         if (words < enough) return with(heard.copy(held = from..to, strayed = elsewhere, slip = slipped()))
+        if (isAway(from, far, inOrder || leads)) return with(heard.copy(held = null, strayed = false, slip = null, strays = now.strays + 1, strayedTo = from))
         // A word or two said over, or a wrong word that stands in what was read: the reader has not moved there.
         // Words said before can be elsewhere too, when the reader came back from there: then it is no saying over.
         val apart = at != 0 && (minOf(to, at) + 1 until maxOf(to, at)).any { it !in kept && it !in from..to }
         if (words < SAID_OVER && to != at && (from..to).all { it in kept }) {
-            return with(heard.copy(held = null, strayed = true, slip = if (apart) slipped() else now.slip))
+            // Who is to say a word again begins a little before it.
+            return with(heard.copy(held = null, strayed = true, slip = if (!now.must.isEmpty()) null else if (apart) slipped() else now.slip))
         }
         if (inOrder && !settled && fit.steady < (if (place.off <= CLEAR) 1 else 2)) {
             return with(if (fit.worse >= MISFIT) heard.copy(slip = slipped()) else heard.copy(waits = place))
         }
+        // The word to be said again went wrong again, though those after it fit.
+        if (inOrder && isSpoilt(start, to)) return with(heard.copy(slip = Slip(now.must.first, doubt = null, shown = true, sure = true)))
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
         // A sure mark stays until its word is said, also when the reader goes back to come to it again.
         val slip = now.slip?.takeIf { to == at || it.sure && inOrder && it.word !in from..end }
         // One that was shown already does not go away for being said again.
         val saying = if (to == at && to in kept) now.saying else if (to in kept) 0 else to
+        // They joined in after the first of the words that were recited to them. The listener may take their first word for that one, and then find it left out.
+        val joined = when {
+            heard.upTo == 0 || to < now.must.first -> now.joined
+            from in now.must.first + 1..now.must.last -> now.must.first until from
+            now.must.isEmpty() && joinsIn(from) -> at until from
+            now.joined.isEmpty() && !now.must.isEmpty() -> now.must.first..now.must.first
+            else -> now.joined
+        }
         val on = heard.copy(
+            joined = joined,
             earliest = minOf(now.earliest, from), at = to, held = null, strayed = false, slip = slip, rest = null, lead = IntRange.EMPTY,
-            saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying }
+            saying = saying, sayingSince = now.sayingSince.takeIf { saying == now.saying },
+            must = if (to < now.must.first) now.must else IntRange.EMPTY,
+            anchored = now.anchored || ids.count((if (inOrder) now.stretch else from)..to) >= HELD_FAR
         )
         if (inOrder) return with((if (apart) on.moved(from) else on).copy(read = kept + (from..end)))
         val shown = now.doubts.values.fold(kept) { shown, d -> if (d.word >= now.stretch) unopened(shown, d, from) else shown }
         val gap = if (at != 0 && from > at && ids.count(at + 1 until from) <= GAP) ids.after(at) else 0
-        val noted = if (gap == 0) now.doubts
+        val noted = if (gap == 0 || !now.must.isEmpty()) now.doubts
         else {
             val tinted = now.slip?.let { it.shown && it.word == gap } == true
             now.doubts + ("gap $gap" to Doubted(if (elsewhere) ReviewKind.OTHER else ReviewKind.MISSED, gap, sure = false, own = true, tinted = tinted))
         }
-        return with((if (gap == 0 && !leads) on.moved(from) else on).copy(read = shown + (from..end), doubts = noted, stretch = from))
+        val told = if (now.must.isEmpty() && joined == now.joined) emptySet() else joined.toSet()
+        val left = if (told.isEmpty()) noted else noted.filterValues { it.word !in told || it.kind != ReviewKind.MISSED && !now.half }
+        return with((if (gap == 0 && !leads) on.moved(from) else on).copy(read = shown + told + (from..end), doubts = left, past = now.past + (noted.keys - left.keys), stretch = from))
+    }
+
+    /** So far back a reader may begin, to come to the word due: from the verse before its own, or a few words. */
+    private fun runUp(): Int = minOf(ids.fromVerseBefore(due), due - RUN_UP)
+
+    /** Whether a reader who is not followed says the words from [from] on elsewhere: [far] back, not read so far, or far ahead. */
+    private fun isAway(from: Int, far: Boolean, follows: Boolean): Boolean = when {
+        !now.stays || !now.anchored -> false
+        far -> true
+        follows -> false
+        !now.must.isEmpty() -> from !in now.must
+        joinsIn(from) -> false
+        // After a surah's end they may go on anywhere.
+        ids.endsSurah(at) -> false
+        else -> from <= at || ids.count(at + 1 until from) > GAP
+    }
+
+    /** Of the words just recited to them none, or as it seems only the first, was said before [from], which is one of them too. */
+    private fun joinsIn(from: Int): Boolean = from in at + 1..now.upTo && (!now.must.isEmpty() || now.joined == at..at)
+
+    private fun isJoined(kind: ReviewKind, word: Int): Boolean =
+        !now.joined.isEmpty() && word in now.joined.first - BESIDE..now.joined.last && (now.half || kind == ReviewKind.MISSED && now.must.isEmpty())
+
+    /** Past the word to be said again, and those just recited to the reader. */
+    private fun isPast(word: Int): Boolean = !now.must.isEmpty() && word > now.must.last
+
+    private fun isSpoilt(start: Int, to: Int): Boolean {
+        val fit = now.fit ?: return false
+        return !now.must.isEmpty() && to >= now.must.first && fit.start == start && fit.worse >= MISFIT &&
+            start <= now.must.first && fit.words >= ids.count(start..now.must.first)
     }
 
     private fun fitOf(start: Int, to: Int, share: Double): Fit {
@@ -526,6 +649,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val word = ids.of(d.at)
         // The listener begins anew at the verse gone back to, and misses there what had been said before.
         val saidBefore = d.kind == ReviewKind.MISSED && word in now.done
+        if (isJoined(d.kind, word)) return with(now.copy(past = now.past + d.id, doubts = now.doubts - d.id))
+        if (now.granted != 0 && word in now.granted - BESIDE..now.granted + BESIDE) return with(now.copy(past = now.past + d.id))
         if ((now.rest != null || saidBefore) && d.id !in now.doubts) return with(now.copy(past = now.past + d.id))
         val left = isLeftAtEnd(d, word)
         if (d.over && !left || word == 0 || word < now.earliest) {
@@ -628,8 +753,10 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /** The same take for as long as nothing shows, since this comes with every piece of sound. */
     private fun passed(time: Heard.Time): ReciteTake {
-        if (at == 0 || now.rest != null || now.closed != 0 || now.slip?.sure == true) return this
+        if (at == 0 || now.rest != null || now.closed != 0) return this
         val slip = now.slip
+        // Who is not followed tries again after a pause: the word may go wrong again.
+        if (slip?.sure == true) return if (now.stays && time.quietMs >= PAUSE_MS) with(now.copy(slip = null, place = null, voice = null)) else this
         val voice = now.voice
         if (voice == null || slip != null && slip.since == null && !slip.calmed) {
             val since = slip?.since ?: time.ms.takeUnless { slip?.calmed == true }
@@ -702,6 +829,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val HELD_FAR = 5
         const val HELD_UNCLEAR = 8
         const val SAID_OVER = 4
+        /** So many words back is no other place, but a start to come to the word due. */
+        const val RUN_UP = 12
         /** Up to this share of the sounds off, a place is heard clearly; up to this much of a word off, a word fits. */
         const val CLEAR = 0.12
         const val STEADY = 0.15

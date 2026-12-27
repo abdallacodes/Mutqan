@@ -3,24 +3,28 @@ package com.example.mutqan.domain.recite
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import androidx.annotation.RawRes
 import com.example.mutqan.R
 
 /**
- * Two soft knocks on wood at a place to look at again (made by `scripts/make_game_sounds.py`), for a phone that stands before
- * the reader, where its buzz is not felt. They go by the media volume: a phone set to silent still knocks, since the reader
- * turned this on for reciting.
+ * Knocks on wood while the reader recites (made by `scripts/make_game_sounds.py`), for a phone that stands before them, where its
+ * buzz is not felt. They go by the media volume: a phone set to silent still knocks, since the reader turned this on for
+ * reciting.
  *
  * The microphone hears them too, and that does little harm: of 310 knocks mixed into good recitation, as loud as the voice
  * and louder, two led to a mark.
  */
 object ReciteKnock {
-    private var pool: SoundPool? = null
-    private var sound = 0
-    private var ready = false
-    /** Asked for before it was loaded. */
-    private var waiting = false
+    /** [SOFT]: two soft ones at a place to look at again. A [Sheikh] knocks firmly, [ONCE] at a word and [THRICE] when the reader has gone on elsewhere. */
+    enum class Kind(@RawRes val file: Int) { SOFT(R.raw.recite_knock), ONCE(R.raw.sheikh_knock), THRICE(R.raw.sheikh_knocks) }
 
-    /** Loads the sound, so that the first knock comes in time. */
+    private var pool: SoundPool? = null
+    private val sounds = HashMap<Kind, Int>()
+    private val ready = HashSet<Int>()
+    /** Asked for before it was loaded. */
+    private var waiting: Kind? = null
+
+    /** Loads the sounds, so that the first knock comes in time. */
     @Synchronized
     fun load(context: Context) {
         if (pool != null) return
@@ -29,31 +33,34 @@ object ReciteKnock {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val new = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attributes).build()
-        new.setOnLoadCompleteListener { _, _, status -> loaded(status == 0) }
+        new.setOnLoadCompleteListener { _, sound, status -> if (status == 0) loaded(sound) }
         pool = new
-        sound = new.load(context.applicationContext, R.raw.recite_knock, 1)
+        for (kind in Kind.entries) sounds[kind] = new.load(context.applicationContext, kind.file, 1)
     }
 
     @Synchronized
-    fun knock(context: Context) {
+    fun knock(context: Context, kind: Kind = Kind.SOFT) {
         load(context)
-        if (ready) play() else waiting = true
+        if (sounds[kind] in ready) play(kind) else waiting = kind
     }
 
     @Synchronized
     fun release() {
         pool?.release()
         pool = null
-        ready = false
-        waiting = false
+        sounds.clear()
+        ready.clear()
+        waiting = null
     }
 
     @Synchronized
-    private fun loaded(well: Boolean) {
-        ready = well
-        if (well && waiting) play()
-        waiting = false
+    private fun loaded(sound: Int) {
+        ready += sound
+        val kind = waiting ?: return
+        if (sounds[kind] != sound) return
+        play(kind)
+        waiting = null
     }
 
-    private fun play() { pool?.play(sound, 1f, 1f, 1, 0, 1f) }
+    private fun play(kind: Kind) { sounds[kind]?.let { pool?.play(it, 1f, 1f, 1, 0, 1f) } }
 }

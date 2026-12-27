@@ -625,4 +625,78 @@ class ReciteTakeTest {
         assertEquals(setOf(1, 2), t.hear(time(900, 900)).shown)
         assertEquals(listOf(3), t.hear(time(900, 900)).review.map { it.firstWordId })
     }
+
+    // With a sheikh: two surahs of ten verses of ten words, verse n begins with the word 11 * (n - 1) + 1.
+    private val tens = WordIds(IntArray(21) { if (it == 0) 0 else if (it <= 10) 1 else 2 }, IntArray(22) { if (it == 0) 0 else 11 * (it - 1) + 1 })
+
+    private fun held(vararg heard: Heard) = heard.fold(ReciteTake(tens, stays = true)) { t, h -> t.hear(h) }
+
+    @Test
+    fun `one who is held to the place is not followed elsewhere, only counted`() {
+        val t = held(place(1, 1, 1, 8), place(1, 7, 3, 6), place(1, 7, 3, 8))
+        assertEquals(8, t.at)
+        assertEquals(9, t.due)
+        assertEquals(1, t.strays)
+        assertEquals("the word they began with there", 69, t.strayedTo)
+        assertFalse(69 in t.read)
+        assertEquals("nor in another surah", 2, t.hear(place(2, 3, 1, 5)).strays)
+    }
+
+    @Test
+    fun `until some words in a row were heard the reader may still be found elsewhere`() {
+        val t = held(place(1, 1, 1, 2), place(1, 7, 3, 9))
+        assertEquals(0, t.strays)
+        assertEquals(75, t.at)
+    }
+
+    @Test
+    fun `a word to be said again is due, and may be come to from a little before`() {
+        val t = held(place(1, 1, 1, 8)).backTo(6)
+        assertEquals(5, t.at)
+        assertEquals(6, t.due)
+        assertFalse(7 in t.read)
+        val again = t.hear(place(1, 1, 3, 4)).hear(place(1, 1, 3, 7))
+        assertEquals(7, again.at)
+        assertEquals(0, again.strays)
+        assertEquals(8, again.due)
+        assertTrue(again.review.isEmpty())
+    }
+
+    @Test
+    fun `after words were recited to them the reader may go on after these, and that is no gap`() {
+        val t = held(place(1, 1, 1, 5)).backTo(6, given = 10).hear(place(1, 2, 1, 3))
+        assertEquals(14, t.at)
+        assertEquals(0, t.strays)
+        assertTrue(t.review.isEmpty())
+    }
+
+    @Test
+    fun `who goes on after what was recited to them has not left it out, also when the listener takes their first word for it`() {
+        val told = held(place(1, 1, 1, 5)).backTo(6, given = 10)
+        val after = told.hear(place(1, 1, 1, 6)).hear(place(1, 2, 1, 3))
+        assertTrue(after.hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED)).review.isEmpty())
+        val within = told.hear(place(1, 1, 1, 6)).hear(place(1, 1, 9, 10)).hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED))
+        assertEquals(0, within.strays)
+        assertTrue(within.review.isEmpty())
+        // Who begins before it, and comes to it without it, has left it out.
+        val before = told.hear(place(1, 1, 3, 4)).hear(place(1, 1, 3, 6)).hear(place(1, 2, 1, 3))
+        assertFalse(before.hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED)).review.isEmpty())
+    }
+
+    @Test
+    fun `a word found to have been said after all is not doubted again`() {
+        val t = held(place(1, 1, 1, 5)).backTo(6).saidAll(6, on = 9)
+        assertEquals(8, t.at)
+        assertTrue(t.read.containsAll((1..8).toList()))
+        assertTrue(t.hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED)).review.isEmpty())
+    }
+
+    @Test
+    fun `for want of a tanween alone no word is another`() {
+        fun heard(due: String, heard: String) =
+            Heard.Doubt.of("a", WordAt(1, 1, 6), "wrong_word", "confirmed", isDue = false, due = due, heard = heard)!!
+        assertTrue(heard("شaيءiن", "شaيءi").over)
+        assertFalse(heard("شaيءiن", "شaيءi").sure)
+        assertTrue(heard("شaيءiن", "نaفسi").sure)
+    }
 }

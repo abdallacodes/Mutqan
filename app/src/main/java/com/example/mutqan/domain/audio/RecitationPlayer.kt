@@ -136,18 +136,10 @@ class RecitationPlayer private constructor(context: Context) {
         }
     }
 
-    /** Reads web addresses through the on-device cache, and from the network (one shared connection pool) for what is not in it. */
-    private val cacheSource: CacheDataSource.Factory by lazy {
-        CacheDataSource.Factory()
-            .setCache(cache(app))
-            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(OkHttpClient()))
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    }
-
     private val exo: ExoPlayer by lazy {
         ExoPlayer.Builder(app)
             // Downloaded files are read from storage as they are; only web addresses go through the cache.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, cacheSource)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(app, cacheSource(app))))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),
                 true
@@ -174,7 +166,7 @@ class RecitationPlayer private constructor(context: Context) {
             for (url in ahead) {
                 if (Thread.currentThread().isInterrupted) return@submit
                 try {
-                    CacheWriter(cacheSource.createDataSource(), DataSpec(Uri.parse(url)), null, null).cache()
+                    CacheWriter(cacheSource(app).createDataSource(), DataSpec(Uri.parse(url)), null, null).cache()
                 } catch (_: Exception) {
                     // The player will fetch it itself when its turn comes.
                 }
@@ -408,6 +400,15 @@ class RecitationPlayer private constructor(context: Context) {
 
         @Volatile
         private var cache: SimpleCache? = null
+
+        private val http by lazy { OkHttpClient() }
+
+        /** Reads web addresses through the on-device cache, and from the network (one shared connection pool) for what is not in it. */
+        internal fun cacheSource(context: Context): CacheDataSource.Factory =
+            CacheDataSource.Factory()
+                .setCache(cache(context.applicationContext))
+                .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(http))
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         /** What the streaming cache holds now, in bytes. */
         fun cacheBytes(context: Context): Long = cache(context.applicationContext).cacheSpace

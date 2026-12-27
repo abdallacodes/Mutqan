@@ -3,7 +3,7 @@ musical tones, no music.
 
     python scripts/make_game_sounds.py
 
-Writes 16-bit mono WAV files to app/src/main/res/raw (game_*.wav, recite_knock.wav). Every sound is shaped here from noise and the rising
+Writes 16-bit mono WAV files to app/src/main/res/raw (game_*.wav, recite_knock.wav, sheikh_knock*.wav). Every sound is shaped here from noise and the rising
 "plip" of a water drop (no recordings, nothing to license); the same seed gives the same files. No notes, scales, chords
 or melodies: water drops, a twig snapping, a candle blown out, wings, wind, sand, a heartbeat, a flame, a knock on wood,
 a splash, a stone into water, rain. The game plays them through SoundPool (`ui/game/GameSounds.kt`), and so does reciting
@@ -266,6 +266,13 @@ def main():
     knocks = rap(620)
     add(knocks, rap(570), 0.17, 0.8)
     write('recite_knock', finish(knocks, 0.6, fade_out=0.03))
+
+    # A sheikh listening: one firm knock at a word that is wrong, and three when the reader has gone on elsewhere.
+    write('sheikh_knock', finish(rap(540), 0.8, fade_out=0.03))
+    three = rap(540)
+    add(three, rap(560), 0.24, 0.9)
+    add(three, rap(530), 0.48, 1.0)
+    write('sheikh_knocks', finish(three, 0.8, fade_out=0.03))
 
 
 if __name__ == '__main__':

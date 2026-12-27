@@ -7,7 +7,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mutqan.domain.MistakeTag
 import com.example.mutqan.domain.RecallOutcome
+import com.example.mutqan.domain.audio.Reciter
+import com.example.mutqan.domain.audio.SheikhVoice
 import com.example.mutqan.domain.recite.Certainty
+import com.example.mutqan.domain.recite.Ear
 import com.example.mutqan.domain.recite.Heard
 import com.example.mutqan.domain.recite.Hearing
 import com.example.mutqan.domain.recite.HearingWatch
@@ -15,6 +18,7 @@ import com.example.mutqan.domain.recite.ReciteBuzz
 import com.example.mutqan.domain.recite.ReciteEngine
 import com.example.mutqan.domain.recite.ReciteFiles
 import com.example.mutqan.domain.recite.ReciteKnock
+import com.example.mutqan.domain.recite.Lesson
 import com.example.mutqan.domain.recite.Mistake
 import com.example.mutqan.domain.recite.NotedPlace
 import com.example.mutqan.domain.recite.RecitationsRepository
@@ -25,6 +29,7 @@ import com.example.mutqan.domain.recite.ReciteSound
 import com.example.mutqan.domain.recite.ReciteTake
 import com.example.mutqan.domain.recite.ReviewItem
 import com.example.mutqan.domain.recite.ReviewKind
+import com.example.mutqan.domain.recite.Sheikh
 import com.example.mutqan.domain.recite.VoiceMeter
 import com.example.mutqan.domain.recite.WordAt
 import com.example.mutqan.domain.recite.WordIds
@@ -39,12 +44,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -107,8 +116,20 @@ data class ReciteEnd(
     fun with(place: EndPlace): ReciteEnd = copy(places = places.map { if (it.noted == place.noted) place else it })
 }
 
-/** How to listen. [covered]: no word is shown as it is said. [buzz], [knock]: how the phone tells of a place to look at again. */
-data class Manner(val covered: Boolean, val buzz: Boolean, val knock: Boolean)
+/**
+ * How to listen. [covered]: no word is shown as it is said. [buzz], [knock]: how the phone tells of a place to look at again.
+ * [sheikh]: as a sheikh does ([Sheikh]), in the voice of this reciter; null when not.
+ */
+data class Manner(val covered: Boolean, val buzz: Boolean, val knock: Boolean, val sheikh: Reciter? = null)
+
+/**
+ * What the sheikh does. [place]: the word he insists on, 0 when all is well. [away]: the first word the reader said elsewhere, 0
+ * when they did not. [recites]: he is reciting to them. [voice]: whether he can be heard.
+ */
+data class SheikhNow(val place: Int = 0, val away: Int = 0, val recites: Boolean = false, val voice: SheikhVoiceState = SheikhVoiceState.FINE)
+
+/** [MISSING]: his recordings are not on the device and cannot be fetched. [MUTED]: the phone's volume is off. */
+enum class SheikhVoiceState { FINE, MISSING, MUTED }
 
 data class ReciteUiState(
     val phase: RecitePhase = RecitePhase.OFF,
@@ -133,6 +154,8 @@ data class ReciteUiState(
     val from: Int = 0,
     /** While the mistakes known so far are recited. */
     val round: Round? = null,
+    /** Null while no sheikh listens. */
+    val sheikh: SheikhNow? = null,
     /** How the recitation went, once it has ended; it stays while one of its places is recited again. */
     val end: ReciteEnd? = null,
     /** [end] is to be shown now. */
@@ -171,7 +194,7 @@ data class ReciteUiState(
     }
 
     /** The words to mark on the page, and those of them that are not sure. What the reader has settled since is marked no more. */
-    val reviewWords: Set<Int> by lazy { if (listening || end == null) take?.reviewWords.orEmpty() else wordsOf(end.places.filter { it.item.kind.isSlip && it.isOpen && !it.noted.putRight }) }
+    val reviewWords: Set<Int> by lazy { if (listening || end == null) take?.reviewWords.orEmpty() + setOfNotNull(sheikh?.place?.takeIf { it != 0 }) else wordsOf(end.places.filter { it.item.kind.isSlip && it.isOpen && !it.noted.putRight }) }
     val unsureWords: Set<Int> by lazy {
         if (listening || end == null) take?.unsureWords.orEmpty() else wordsOf(end.places.filter { it.isUnsure && it.verdict == null })
     }
@@ -209,6 +232,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var run = 0
     /** The page the reader asked to go back to, until the listening has done so. */
     @Volatile private var backTo = 0
+    /** How many pieces of sound came from the microphone. */
+    @Volatile private var caught = 0
     /** The surah the reader said is coming, likewise; and that they asked for the next word. */
     @Volatile private var chosen = 0
     @Volatile private var asked = false
@@ -222,11 +247,12 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         val startPage: Int,
         val first: QuranAyah,
         val begins: Map<Int, Int> = emptyMap(),
-        val part: RecitePart? = null
+        val part: RecitePart? = null,
+        val sheikh: Reciter? = null
     ) {
         val cue = part?.cue ?: IntRange.EMPTY
         val log = ReciteLog(ids, cue)
-        var take = ReciteTake(ids, cue)
+        var take = ReciteTake(ids, cue, stays = sheikh != null)
         /** The last word said on each page. */
         val lastOn = HashMap<Int, Int>()
         val startedAt = System.currentTimeMillis()
@@ -247,11 +273,11 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             if (portion != null && due != null) {
                 val part = RecitePart.of(due.id..portion.last, ids)
                 _state.update { it.copy(part = part, from = due.id) }
-                Listening(ids, pages.first(), due, part = part)
+                Listening(ids, pages.first(), due, part = part, sheikh = manner.sheikh)
             } else verses.firstOrNull()?.let { first ->
                 val begins = verses.groupBy({ it.surah }, { it.ayah }).mapValues { it.value.min() }
                 if (begins.size > 1) _state.update { it.copy(surahs = begins.keys.toList(), expected = first.surah) }
-                Listening(ids, pages.first(), first, begins)
+                Listening(ids, pages.first(), first, begins, sheikh = manner.sheikh)
             }
         },
         keep = { heard ->
@@ -355,6 +381,9 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
     /** The verses that [place], from a recitation listened to, lies in. */
     fun versesOf(place: ReviewItem): IntRange = cachedIds?.let { it.ayahOf(place.firstWordId)..it.ayahOf(place.lastWordId) } ?: IntRange.EMPTY
 
+    /** The verse of a word of what is recited now, 0 for none. */
+    fun verseOf(wordId: Int): Int = if (wordId == 0) 0 else cachedIds?.ayahOf(wordId) ?: 0
+
     /** The pages of the recitation that has ended were logged as revised. */
     fun logged() = _state.update { it.copy(end = it.end?.copy(logged = true)) }
 
@@ -380,7 +409,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The state once the listening is over, [stopped] by itself or not. */
     private fun ReciteUiState.over(stopped: ReciteStop?) =
-        copy(phase = RecitePhase.OFF, latest = null, hearing = Hearing.FINE, stopped = stopped)
+        copy(phase = RecitePhase.OFF, latest = null, hearing = Hearing.FINE, sheikh = null, stopped = stopped)
 
     /** Listens once, as [begin] has it. Returns what was kept, null when it could not be, and why it stopped by itself. */
     private suspend fun <T : Any> once(
@@ -394,7 +423,8 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         backTo = 0
         chosen = 0
         asked = false
-        if (manner.knock) ReciteKnock.load(getApplication())
+        caught = 0
+        if (manner.knock || manner.sheikh != null) ReciteKnock.load(getApplication())
         _level.value = 0f
         _state.value = shown.copy(phase = RecitePhase.STARTING)
         var stopped: ReciteStop? = null
@@ -407,7 +437,11 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 val of = withContext(Dispatchers.IO) { what(wordIds(quran)) }
                 heard = of
                 listening = of
-                if (of != null) stopped = listen(of, sound) else on = false
+                stopped = when {
+                    of == null -> null.also { on = false }
+                    of.sheikh != null -> listenAsSheikh(of, of.sheikh, sound)
+                    else -> listen(of, sound)
+                }
             }
         } catch (e: Exception) {
             if (!currentCoroutineContext().isActive) throw e
@@ -526,6 +560,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
                 ReciteSound.listen({ on && mine == run && isActive }) {
                     voice.hear(it)
                     _level.value = voice.level
+                    caught++
                     sound.trySend(it)
                 }
             } finally {
@@ -627,12 +662,161 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         return stopped
     }
 
+    /**
+     * Listens as a sheikh does, in the voice of [reciter] ([Lesson] has how). The microphone hears him too, so what it catches while
+     * he recites is thrown away.
+     */
+    private suspend fun listenAsSheikh(of: Listening, reciter: Reciter, sound: Channel<FloatArray>): ReciteStop? = coroutineScope {
+        val ids = of.ids
+        val (voice, stops) = withContext(Dispatchers.IO) { SheikhVoice(getApplication(), reciter, ids, quran.ayahIndex) to stopWords(quran) }
+        val sheikh = Sheikh(ids, stops::contains, voice.wholeVerses)
+        var part = 0
+        suspend fun ear(ayahId: Int) = SessionEar(session(quran.ayahIndex.surahOf(ayahId), quran.ayahIndex.ayahOf(ayahId)), part++)
+        suspend fun lesson(first: Int) = Lesson(ids, sheikh, of.take, ear(first), ::ear, of.log)
+        var lesson = lesson(of.first.id)
+        var stopped: ReciteStop? = null
+        val fetching = launch { fetchVoice(of, voice) }
+        try {
+            _state.update {
+                it.copy(phase = if (it.phase == RecitePhase.STARTING) RecitePhase.LISTENING else it.phase, take = of.take, sheikh = it.sheikh ?: SheikhNow())
+            }
+            val early = ArrayDeque(VoiceMeter.fromVoice(generateSequence { sound.tryReceive().getOrNull() }.toList()))
+            var taken = caught - early.size
+            val meter = VoiceMeter()
+            val watch = HearingWatch()
+            of.lastWordAt = SystemClock.elapsedRealtime()
+            while (true) {
+                val pcm = early.removeFirstOrNull() ?: sound.receiveCatching().getOrNull() ?: break
+                taken++
+                val surah = chosen
+                if (surah != 0) {
+                    chosen = 0
+                    if (of.take.at == 0) {
+                        val before = lesson
+                        lesson = lesson(ids.ayahId(surah, of.begins[surah] ?: 1))
+                        before.close()
+                    }
+                }
+                val time = meter.hear(pcm)
+                val before = of.take
+                val act = if (asked) {
+                    asked = false
+                    lesson.ask(firstWord(of), time)
+                } else lesson.hear(pcm, time)
+                of.take = lesson.take
+                shown(of, before, sheikh, act)
+                when (act) {
+                    is Sheikh.Knock -> {
+                        knock(if (act.times > 1) ReciteKnock.Kind.THRICE else ReciteKnock.Kind.ONCE)
+                        // It is heard only behind the sound that waits still.
+                        lesson.acted(lateMs = (caught - taken).coerceAtLeast(0) * PIECE_MS)
+                    }
+                    is Sheikh.Recite -> {
+                        val ready = lesson.let { launch { it.ready() } }
+                        if (!recited(voice, act.words, ids) && on) {
+                            lesson.show()
+                            of.take = lesson.take
+                        }
+                        ready.join()
+                        early.clear()
+                        while (sound.tryReceive().isSuccess) Unit
+                        taken = caught
+                        of.lastWordAt = SystemClock.elapsedRealtime()
+                        _state.update { it.copy(take = of.take, sheikh = it.sheikh?.copy(recites = false)) }
+                    }
+                    else -> Unit
+                }
+                val take = of.take
+                val hearing = if (take.closed || sheikh.place != 0) Hearing.FINE else watch.hear(time.ms, meter.spokenMs, take.at)
+                if (hearing != _state.value.hearing) _state.update { it.copy(hearing = hearing) }
+                if (of.part?.isOver(take, ids, time.quietMs) == true || take.closed && time.quietMs >= CLOSED_MS) {
+                    on = false
+                    break
+                }
+                if (take.at != before.at) of.lastWordAt = SystemClock.elapsedRealtime()
+                else if (on && SystemClock.elapsedRealtime() - of.lastWordAt > QUIET_MS) {
+                    stopped = ReciteStop.QUIET
+                    on = false
+                }
+            }
+            val before = of.take
+            lesson.end()
+            of.take = lesson.take
+            shown(of, before, sheikh, null)
+        } finally {
+            fetching.cancel()
+            withContext(NonCancellable) {
+                lesson.close()
+                withContext(Dispatchers.Main) { voice.release() }
+            }
+        }
+        stopped
+    }
+
+    /** Recites [words] in the [voice] of the sheikh, unless the reader ends the recitation meanwhile. Returns whether it was heard. */
+    private suspend fun recited(voice: SheikhVoice, words: IntRange, ids: WordIds): Boolean = coroutineScope {
+        val reciting = async { voice.recite(words, ids) }
+        while (reciting.isActive && on) delay(50)
+        if (!on) reciting.cancel()
+        val heard = on && reciting.await()
+        if (heard) delay(ECHO_MS)
+        val state = if (!heard && on) SheikhVoiceState.MISSING else if (voice.isMuted) SheikhVoiceState.MUTED else SheikhVoiceState.FINE
+        _state.update { it.copy(sheikh = it.sheikh?.copy(voice = state)) }
+        heard
+    }
+
+    /** Has the recordings of the page and the next one ready, page after page. */
+    private suspend fun fetchVoice(of: Listening, voice: SheikhVoice) {
+        state.map { if (it.page == 0) of.startPage else it.page }.distinctUntilChanged().collectLatest { page ->
+            val verses = withContext(Dispatchers.IO) {
+                listOf(page, page + 1).filter { it <= LAST_PAGE }.map { p -> quran.ayahsOnPage(p).map { it.id } }
+            }
+            // The one before the first may be where he begins.
+            val here = voice.fetch((listOf(verses[0].first() - 1).filter { it in quran.ayahIndex } + verses[0]))
+            val how = if (!here) SheikhVoiceState.MISSING else if (voice.isMuted) SheikhVoiceState.MUTED else SheikhVoiceState.FINE
+            _state.update { it.copy(sheikh = (it.sheikh ?: SheikhNow()).copy(voice = how)) }
+            verses.getOrNull(1)?.let { voice.fetch(it) }
+        }
+    }
+
+    private fun knock(kind: ReciteKnock.Kind) {
+        if (!on) return
+        ReciteBuzz.buzz(getApplication())
+        ReciteKnock.knock(getApplication(), kind)
+    }
+
+    /** Shows what became of [before] with a piece of sound, and what the sheikh does. */
+    private suspend fun shown(of: Listening, before: ReciteTake, sheikh: Sheikh, act: Sheikh.Act?) {
+        val take = of.take
+        if (take === before && act == null) return
+        val page = pageOf(of, before, take)
+        val latest = take.newsSince(before)
+        _state.update {
+            val place = sheikh.place.takeIf { word -> word >= take.due } ?: 0
+            val away = if (place == 0) 0 else if (act is Sheikh.Knock) (if (act.times > 1) take.strayedTo else 0) else it.sheikh?.away ?: 0
+            it.copy(
+                take = take, page = page ?: it.page, latest = latest ?: it.latest?.takeIf { l -> take.review.any(l::touches) },
+                sheikh = (it.sheikh ?: SheikhNow()).copy(place = place, away = away, recites = act is Sheikh.Recite)
+            )
+        }
+    }
+
+    private inner class SessionEar(private val session: TilawaSession, private val part: Int) : Ear<FloatArray> {
+        override suspend fun hear(piece: FloatArray): List<Heard> = session.pushAudio(piece, ReciteSound.RATE).mapNotNull { heardOf(it, part) }
+        override suspend fun end(): List<Heard> = session.end().mapNotNull { heardOf(it, part) }
+        override suspend fun close() = session.dispose()
+    }
+
+    /** The word expected before any is heard. */
+    private fun firstWord(of: Listening): Int {
+        val surah = _state.value.expected
+        return of.part?.from
+            ?: of.ids.of(if (surah in of.begins) WordAt(surah, of.begins.getValue(surah), 1) else WordAt(of.first.surah, of.first.ayah, 1))
+    }
+
     /** Shows the next word, which may be the first of the next page. Before any is heard it is the one expected. */
     private suspend fun prompted(of: Listening, before: ReciteTake): ReciteTake {
-        val surah = _state.value.expected
-        val first = of.part?.from
-            ?: of.ids.of(if (surah in of.begins) WordAt(surah, of.begins.getValue(surah), 1) else WordAt(of.first.surah, of.first.ayah, 1))
-        val take = before.prompt(first)
+        val take = before.prompt(firstWord(of))
         if (take === before) return before
         of.take = take
         of.log.follow(take)
@@ -654,9 +838,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         if (take === before) return before
         of.take = take
         val new = take.newsSince(before)
-        val page = if (take.at == before.at) null
-        else withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
-        if (page != null) of.lastOn[page] = take.at
+        val page = pageOf(of, before, take)
         val now = SystemClock.elapsedRealtime()
         if (new != null) {
             toldAt = now
@@ -680,6 +862,14 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(take = take, page = page ?: it.page, left = left, latest = latest)
         }
         return take
+    }
+
+    /** The page of the word reached, null when it is the same word as [before]. */
+    private suspend fun pageOf(of: Listening, before: ReciteTake, take: ReciteTake): Int? {
+        if (take.at == before.at) return null
+        val page = withContext(Dispatchers.IO) { quran.wordsByIds(listOf(take.at)).firstOrNull()?.page }
+        if (page != null) of.lastOn[page] = take.at
+        return page
     }
 
     /** [part] tells apart the listenings of one recitation, whose doubts may go by the same names. */
@@ -707,6 +897,12 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         )
         /** The last 5 seconds of sound, for the start of the next surah. */
         const val KEPT_PIECES = 50
+        const val PIECE_MS = 100L
+        const val LAST_PAGE = 604
+        /** After the sheikh has recited, until the room is quiet. */
+        const val ECHO_MS = 200L
+        /** After «صدق الله العظيم» there is nothing more to wait for. */
+        const val CLOSED_MS = 3_000L
         /** Nothing recited for this long: the microphone is not left open. */
         const val QUIET_MS = 90_000L
         /** About a page of words. */
@@ -718,6 +914,12 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         const val TOLD_MS = 8_000L
 
         @Volatile private var cachedIds: WordIds? = null
+        @Volatile private var cachedStops: Set<Int>? = null
+
+        /** The words with a sign at which one may stop: ۖ ۗ ۘ ۚ ۛ. */
+        fun stopWords(quran: QuranRepository): Set<Int> = cachedStops
+            ?: quran.wordTexts().filter { (_, text) -> text.any { it in "\u06D6\u06D7\u06D8\u06DA\u06DB" } }.mapTo(HashSet()) { it.first }
+                .also { cachedStops = it }
 
         fun wordIds(quran: QuranRepository): WordIds = cachedIds ?: run {
             val first = quran.firstWordIds()

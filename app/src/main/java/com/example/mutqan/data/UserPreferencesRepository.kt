@@ -54,6 +54,7 @@ class UserPreferencesRepository(private val context: Context) {
         private val KEY_RECITE_COVERED    = booleanPreferencesKey("recite_page_covered")
         private val KEY_RECITE_BUZZ       = booleanPreferencesKey("recite_buzz")
         private val KEY_RECITE_KNOCK      = booleanPreferencesKey("recite_knock")
+        private val KEY_RECITE_SHEIKH     = booleanPreferencesKey("recite_sheikh")
         private val KEY_MUSHAF_BOOK       = booleanPreferencesKey("mushaf_book_view")
         private val KEY_MUSHAF_LAMP       = booleanPreferencesKey("mushaf_reading_lamp")
         private val KEY_MUSHAF_TWO_PAGE   = booleanPreferencesKey("mushaf_two_page")
@@ -187,6 +188,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setReciteKnock(on: Boolean) {
         context.dataStore.edit { prefs -> prefs[KEY_RECITE_KNOCK] = on }
+    }
+
+    /** Whether one recites as to a sheikh, without looking: he holds to the place, knocks, and recites what is not found. */
+    val reciteSheikh: Flow<Boolean> = context.dataStore.data.map { prefs -> prefs[KEY_RECITE_SHEIKH] ?: false }
+
+    suspend fun setReciteSheikh(on: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KEY_RECITE_SHEIKH] = on }
     }
 
     /**

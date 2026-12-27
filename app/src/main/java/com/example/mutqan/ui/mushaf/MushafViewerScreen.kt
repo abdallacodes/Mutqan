@@ -96,6 +96,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import com.example.mutqan.domain.audio.RecitationController
+import com.example.mutqan.domain.audio.Reciter
 import com.example.mutqan.domain.recite.Hearing
 import com.example.mutqan.domain.recite.KeepReciteEngineReady
 import com.example.mutqan.domain.recite.ReciteBuzz
@@ -438,7 +439,11 @@ fun MushafViewerScreen(
     val canRecite = remember(context) { ReciteEngine.isSupported(context) }
     val reciteEngine by ReciteEngine.state.collectAsState()
     // Null until the choices have been read: what the reader came to recite begins by itself, and only in the way they chose.
-    val chosenManner by remember(prefs) { combine(prefs.reciteCovered, prefs.reciteBuzz, prefs.reciteKnock, ::Manner) }.collectAsState(initial = null)
+    val chosenManner by remember(prefs) {
+        combine(prefs.reciteCovered, prefs.reciteBuzz, prefs.reciteKnock, prefs.reciteSheikh, prefs.reciterId) { covered, buzz, knock, sheikh, voice ->
+            Manner(covered, buzz, knock, if (sheikh) Reciter.fromId(voice) else null)
+        }
+    }.collectAsState(initial = null)
     val reciteManner = chosenManner ?: Manner(covered = false, buzz = true, knock = false)
     var showReciteSheet by remember { mutableStateOf(false) }
     if (coverOn && canRecite) KeepReciteEngineReady()
@@ -1177,6 +1182,28 @@ fun MushafViewerScreen(
                 Hearing.NO_PLACE -> R.string.recite_no_place
             }
             if (heard != null) MushafNotice(backdrop, colors, stringResource(heard), modifier = Modifier.padding(bottom = 8.dp))
+            recite.sheikh?.takeIf { recite.listening }?.let { sheikh ->
+                val index = quran.ayahIndex
+                // That he is not heard is said for a while at the start, and again when he had something to recite.
+                var saysWhy by remember(sheikh.voice, sheikh.recites) { mutableStateOf(!sheikh.recites) }
+                LaunchedEffect(sheikh.voice, sheikh.recites) {
+                    delay(NO_VOICE_MS)
+                    saysWhy = false
+                }
+                val said = reciter.verseOf(sheikh.away)
+                val meant = reciter.verseOf(sheikh.place)
+                val says = when {
+                    said != 0 && meant != 0 -> stringResource(
+                        R.string.recite_sheikh_away,
+                        SurahData.nameOf(index.surahOf(said)), index.ayahOf(said), SurahData.nameOf(index.surahOf(meant)), index.ayahOf(meant)
+                    )
+                    !saysWhy -> null
+                    sheikh.voice == SheikhVoiceState.MISSING -> stringResource(R.string.recite_sheikh_no_voice)
+                    sheikh.voice == SheikhVoiceState.MUTED -> stringResource(R.string.recite_sheikh_muted)
+                    else -> null
+                }
+                if (says != null) MushafNotice(backdrop, colors, says, modifier = Modifier.padding(bottom = 8.dp))
+            }
             mixedUp?.takeIf { recite.listening }?.let { (meant, said) ->
                 val index = quran.ayahIndex
                 MushafNotice(
@@ -1311,12 +1338,14 @@ fun MushafViewerScreen(
                                     if (recite.round?.right == true) R.string.recite_again_right else R.string.recite_again_not_yet
                                 // Only while it is loaded, which takes seconds: otherwise it listens at once.
                                 recite.phase == RecitePhase.STARTING && reciteEngine !is ReciteEngine.State.Ready -> R.string.recite_starting
+                                recite.sheikh?.recites == true -> R.string.recite_sheikh_recites
                                 recite.take?.isPrompted == true -> R.string.recite_now_prompted
                                 else -> when (recite.latest?.kind) {
                                     ReviewKind.MISSED -> R.string.recite_now_missed
                                     ReviewKind.OTHER -> R.string.recite_now_other
                                     ReviewKind.EXTRA -> R.string.recite_now_extra
                                     else -> when {
+                                        recite.sheikh != null && recite.sheikh?.place != 0 -> R.string.recite_sheikh_again
                                         choosing -> R.string.recite_hint_choose
                                         !recite.begun && recite.part != null -> R.string.recite_hint_go_on
                                         !recite.begun -> R.string.recite_hint_listening
@@ -1328,7 +1357,7 @@ fun MushafViewerScreen(
                         marked   = when {
                             barSays != null -> null
                             recite.phase == RecitePhase.BETWEEN -> recite.round?.right?.let { if (it) placeTint else MushafReviewTint }
-                            else -> MushafReviewTint.takeIf { recite.latest != null }
+                            else -> MushafReviewTint.takeIf { recite.latest != null || recite.sheikh?.place?.let { it != 0 } == true }
                         },
                         voice    = reciter.level
                     )
@@ -1485,6 +1514,12 @@ fun MushafViewerScreen(
                 coroutineScope.launch { prefs.setReciteKnock(on) }
                 if (on) ReciteKnock.knock(context)
             },
+            sheikh = reciteManner.sheikh != null,
+            onSheikh = { on ->
+                coroutineScope.launch { prefs.setReciteSheikh(on) }
+                if (on) ReciteKnock.knock(context, ReciteKnock.Kind.ONCE)
+            },
+            sheikhVoice = stringResource(Reciter.fromId(prefs.reciterId.collectAsState(initial = "").value).nameRes),
             onDownload = { ReciteEngine.download(context) },
             onCancel = { ReciteEngine.cancelDownload() },
             onDelete = { showReciteSheet = false; reciter.forget(); ReciteEngine.deleteFiles(context) },
@@ -1977,6 +2012,10 @@ private const val HOLD_HINT_MS = 4_000L
 
 /** How long the two verses mixed up are named: whoever recites from memory looks at the phone only now and then. */
 private const val MIXED_UP_MS = 20_000L
+
+/** So long it is said that the sheikh's voice cannot be heard. */
+private const val NO_VOICE_MS = 8_000L
+
 /** How long the bar says how to show a verse once the page is covered. */
 private const val COVER_HINT_MS = 6_000L
 

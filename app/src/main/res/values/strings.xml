@@ -1922,6 +1922,13 @@
     <string name="recite_buzz_hint">يتلوّن الموضع أولًا، ثم يهتز الجهاز بعد لحظات إن لم تصحّحه</string>
     <string name="recite_knock">صوت خفيف عند موضع المراجعة</string>
     <string name="recite_knock_hint">طرقتان على الخشب، لمن يضع الجهاز أمامه فلا يشعر باهتزازه</string>
+    <string name="recite_sheikh">وضع الشيخ</string>
+    <string name="recite_sheikh_hint">تقرأ دون نظر ولا لمس. يطرق عند الخطأ لتعيده، وبعد محاولتين يقرأ لك من قبل الموضع بصوت %1$s ثم تكمل.</string>
+    <string name="recite_sheikh_recites">الشيخ يقرأ، فاستمع…</string>
+    <string name="recite_sheikh_again">أعد من هذا الموضع</string>
+    <string name="recite_sheikh_away">انتقلتَ إلى %1$s %2$d. ارجع إلى موضعك في %3$s %4$d</string>
+    <string name="recite_sheikh_no_voice">تعذّر جلب صوت الشيخ من الإنترنت، فستظهر لك الكلمة بدل قراءتها.</string>
+    <string name="recite_sheikh_muted">صوت الوسائط مغلق في جهازك، فلن تسمع الشيخ.</string>
     <string name="recite_download">تنزيل (%1$d ميغابايت)</string>
     <string name="recite_downloading">جارٍ التنزيل: %1$d من %2$d ميغابايت</string>
     <string name="recite_download_failed">تعذّر التنزيل. تحقّق من الاتصال ثم حاول مرة أخرى.</string>
