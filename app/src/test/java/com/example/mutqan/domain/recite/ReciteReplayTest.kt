@@ -82,6 +82,18 @@ class ReciteReplayTest {
         assertEquals(0, good)
     }
 
+    @Test
+    fun `who stops after a verse's last word was left out, or another said, is told or asked`() {
+        val by = lastWords()
+        fun marked(kind: String) = by.getValue(kind).count { o -> (o.told.map { it.second } + o.take.review).any { o.session.word in it } }
+        val omitted = marked("omit-stop")
+        val wrong = marked("wrong-stop")
+        println("Last words, stopping: told or asked $omitted left out and $wrong wrong of 24 each")
+        assertTrue("$omitted left out marked", omitted >= 23)
+        assertTrue("$wrong wrong marked", wrong >= 19)
+        assertTrue("the right ones are read", by.getValue("good-stop").all { it.session.word in it.take.shown && it.take.review.isEmpty() })
+    }
+
     /** Verses of Yasin and al-Mulk: the last word right, left out or another, and the reader goes on or stops there; 24 of each. */
     private fun lastWords() = replay("last-words").groupBy { it.session.kind }.onEach { assertEquals(it.key, 24, it.value.size) }
 

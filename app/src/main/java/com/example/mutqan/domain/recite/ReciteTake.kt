@@ -242,6 +242,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val held: IntRange? = null,
         val strayed: Boolean = false,
         val fit: Fit? = null,
+        /** The place last heard, when it goes on in order and waits for the words after it to fit. */
+        val waits: Heard.Place? = null,
         val slip: Slip? = null,
         /** The last place heard, and how much voice there had been by then (null until told). */
         val place: Pair<Int, Int>? = null,
@@ -295,7 +297,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /**
      * Something else was heard where [word] was due, first at [since] (null until told); [doubt]: only the listener's suspicion
-     * says so. [calmed]: it was tinted, and then the listener took its suspicion back.
+     * says so. [calmed]: it was tinted, and then the listener took its suspicion back. [short]: nothing else was heard, but the
+     * reader stopped one word before the verse's end.
      */
     private data class Slip(
         val word: Int,
@@ -303,7 +306,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val since: Long? = null,
         val shown: Boolean = false,
         val sure: Boolean = false,
-        val calmed: Boolean = false
+        val calmed: Boolean = false,
+        val short: Boolean = false
     ) {
         /** The listener thinks better of it: not to be told, unless something else is heard there again. */
         fun takenBack(): Slip? = if (sure) this else if (shown) copy(doubt = null, since = null, calmed = true) else null
@@ -363,7 +367,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     val review: List<ReviewItem> by lazy {
         buildList {
             val furthest = read.maxOrNull() ?: 0
-            val slip = now.slip?.takeIf { it.shown }?.let { Doubted(ReviewKind.OTHER, it.word, it.sure, own = true) }
+            val slip = now.slip?.takeIf { it.shown }
+                ?.let { Doubted(if (it.short) ReviewKind.MISSED else ReviewKind.OTHER, it.word, it.sure, own = true) }
             val marks = (now.doubts.values.filter { it.shows } + listOfNotNull(slip))
                 .filter { !(it.own && it.word in read) && cameTo(it.word) }
             val ends = HashMap<ReviewKind, Int>()
@@ -399,7 +404,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
     fun hear(heard: Heard): ReciteTake = when (heard) {
         is Heard.Place -> reach(heard)
         is Heard.Doubt -> doubt(heard)
-        is Heard.Time -> finished(heard).rested(heard).passed(heard).stood(heard).waited(heard)
+        is Heard.Time -> (if (heard.quietMs >= PAUSE_MS) settled() else this).finished(heard).rested(heard).passed(heard).stood(heard).stopped(heard).waited(heard)
     }
 
     /**
@@ -414,11 +419,14 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /**
      * Nothing more will be heard. The word being said is taken as finished, and a gap just seen is tinted, since there is no
-     * more time to wait. A word that was due and not yet sure to have gone wrong was never recited: it goes.
+     * more time to wait. A word that was due and not yet sure to have gone wrong was never recited: it goes. But the last word
+     * of a verse alone is not where anyone stops: the reader is asked about it.
      */
     fun ended(): ReciteTake {
+        val settled = settled()
+        if (settled !== this) return settled.ended()
         val said = finished()
-        val slip = now.slip?.takeIf { it.sure }
+        val slip = now.slip?.takeIf { it.sure || it.short } ?: short()
         val gaps = now.doubts.filterValues { it.own && !it.shows }
         if (slip == now.slip && gaps.isEmpty()) return said
         return with(said.now.copy(slip = slip, doubts = now.doubts + gaps.mapValues { it.value.copy(tinted = true) }))
@@ -441,7 +449,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         )
     }
 
-    private fun reach(place: Heard.Place): ReciteTake {
+    /** [settled]: no words will come to show whether it fits. */
+    private fun reach(place: Heard.Place, settled: Boolean = false): ReciteTake {
         val start = ids.of(place.from)
         val to = ids.of(place.to)
         if (start == 0 || to < start) return this
@@ -453,7 +462,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val kept = if (place.withdrawn.isEmpty()) read else read - place.withdrawn.mapTo(HashSet()) { ids.of(it) }
         val fit = fitOf(start, to, place.off)
         val spot = start to to
-        val heard = now.copy(read = kept, fit = fit, place = spot, voice = now.voice.takeIf { spot == now.place })
+        val heard = now.copy(read = kept, fit = fit, waits = null, place = spot, voice = now.voice.takeIf { spot == now.place })
         // It goes on from words held before.
         val held = now.held
         val joins = held != null && start !in kept && start > held.first && (start in held || ids.before(start) == held.last)
@@ -476,8 +485,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         if (words < SAID_OVER && to != at && (from..to).all { it in kept }) {
             return with(heard.copy(held = null, strayed = true, slip = if (apart) slipped() else now.slip))
         }
-        if (inOrder && fit.steady < (if (place.off <= CLEAR) 1 else 2)) {
-            return with(if (fit.worse >= MISFIT) heard.copy(slip = slipped()) else heard)
+        if (inOrder && !settled && fit.steady < (if (place.off <= CLEAR) 1 else 2)) {
+            return with(if (fit.worse >= MISFIT) heard.copy(slip = slipped()) else heard.copy(waits = place))
         }
         val end = if (to == ids.lastOf(ids.ayahOf(to))) to + 1 else to
         // A sure mark stays until its word is said, also when the reader goes back to come to it again.
@@ -582,8 +591,17 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val before = now.slip
         if (at == 0 || ids.endsSurah(at)) return null
         if (before?.word != ids.after(at)) return Slip(ids.after(at), doubt)
-        if (before.calmed) return before.copy(doubt = doubt, calmed = false)
+        if (before.calmed) return before.copy(doubt = doubt, calmed = false, short = false)
         return if (doubt == null && before.doubt != null) before.copy(doubt = null) else before
+    }
+
+    /**
+     * A verse's last word that fitted a little less waits for the words after it. When the voice stops there none will come: it
+     * was read.
+     */
+    private fun settled(): ReciteTake {
+        val place = now.waits ?: return this
+        return if (ids.isLast(ids.of(place.to))) with(now.copy(waits = null)).reach(place, settled = true) else this
     }
 
     /** The word being said has ended once the voice stops, or when it has been too long for one word: a room can be loud. */
@@ -632,6 +650,20 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val changed = new.filterValues { it.since == null || time.ms - it.since >= GAP_MS }
         if (changed.isEmpty()) return this
         return with(now.copy(doubts = now.doubts + changed.mapValues { (_, d) -> if (d.since == null) d.copy(since = time.ms) else d.copy(stood = true) }))
+    }
+
+    /** Silent with one word of the verse left, the reader takes it for finished, or said the last word unheard. */
+    private fun stopped(time: Heard.Time): ReciteTake =
+        if (time.quietMs < SHORT_MS || now.slip != null) this else short()?.let { with(now.copy(slip = it)) } ?: this
+
+    /**
+     * The mark on a verse's last word when it alone is left. It is tinted, and nobody is told: they may be thinking. Not where
+     * the reader has yet to go on from the words shown, or from the place gone back to.
+     */
+    private fun short(): Slip? {
+        val due = if (at == 0 || at in now.done || now.closed != 0) 0 else ids.after(at)
+        return if (due == 0 || !ids.isLast(due) || ids.isFirst(due) || due in prompted || due in read) null
+        else Slip(due, doubt = null, shown = true, calmed = true, short = true)
     }
 
     /** Silent for long within a verse, the reader is looking for the word due. */
@@ -686,6 +718,11 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         const val GAP_MS = 2_500L
         /** In 77 minutes of good recitation nobody was silent within a verse for more than 5.7 seconds. */
         const val LOST_MS = 6_000L
+        /**
+         * Silence one word before a verse's end. In 77 minutes of good recitation only once did a reader pause there for as
+         * long.
+         */
+        const val SHORT_MS = 2_000L
         /** So far from a gap the listener's word is still about it. */
         const val BESIDE = 2
         /** So much voice without a new place is something else too. Slow reciters stay on one word for 3 seconds. */

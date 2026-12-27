@@ -305,6 +305,51 @@ class ReciteTakeTest {
         assertTrue(again.hear(Heard.Place(WordAt(2, 1, 1), WordAt(2, 2, 2))).review.isEmpty())
     }
 
+    /** The words of 2:1 up to [word], of which so much ([off]) does not fit. */
+    private fun first(word: Int, off: Double = 0.0) = place(2, 1, 1, word).copy(off = off)
+
+    /** The voice has been silent for [ms]. */
+    private fun silent(ms: Long) = time(10_000 + ms, 5_000).copy(quietMs = ms)
+
+    @Test
+    fun `a verse's last word that fits a little less is read once the voice stops`() {
+        val last = take(first(3), first(4, off = 0.06))
+        assertEquals("those after it may tell", setOf(8, 9, 10), last.hear(silent(400)).read)
+        val stopped = last.hear(silent(500))
+        assertEquals(setOf(8, 9, 10, 11, 12), stopped.shown)
+        assertEquals(stopped.read, last.ended().read)
+        assertTrue(stopped.hear(silent(3000)).review.isEmpty())
+        assertEquals("a word within the verse waits on", setOf(8, 9), take(first(2), first(3, off = 0.08), silent(500)).read)
+        assertEquals("one that does not fit is not read", setOf(8, 9, 10), take(first(3), first(4, off = 0.2), silent(500)).read)
+    }
+
+    @Test
+    fun `who stops one word before a verse's end is shown it, and asked at the end`() {
+        val read = take(first(3), silent(1900))
+        assertTrue(read.review.isEmpty())
+        val short = read.hear(silent(2000))
+        val word = ReviewItem(ReviewKind.MISSED, 11, 11, Certainty.PASSING)
+        assertEquals(listOf(word), short.review)
+        assertEquals("they may be thinking", null, short.newsSince(read))
+        assertSame("nor is it news later", short, short.hear(silent(5000)))
+        assertEquals(listOf(word), short.ended().review)
+        assertEquals("also when they end at once", listOf(word), take(first(3)).ended().review)
+        assertTrue("it goes when the word is said", short.hear(first(4)).review.isEmpty())
+        assertTrue("two words before it is no end", take(first(2), silent(5000)).ended().review.isEmpty())
+        assertTrue("nor is a verse not begun", take(first(4), silent(5000)).ended().review.isEmpty())
+        assertTrue("a word they asked for", take(first(3)).prompt(8).hear(silent(3000)).ended().review.isEmpty())
+        assertTrue("they were shown the words before it", ReciteTake(ids, cue = 8..10).hear(silent(3000)).ended().review.isEmpty())
+        assertTrue("or came back to them", take(first(3)).backAt(10).hear(silent(3000)).ended().review.isEmpty())
+    }
+
+    @Test
+    fun `who stops there and then says something else is told`() {
+        val short = take(first(3), silent(2000), place(1, 2, 2), time(13_000, 6_000))
+        assertEquals(ReviewItem(ReviewKind.OTHER, 11, 11, Certainty.PASSING), short.review.single())
+        val told = short.hear(time(15_000, 6_500))
+        assertEquals(ReviewItem(ReviewKind.OTHER, 11, 11), told.newsSince(short))
+    }
+
     @Test
     fun `the tint stays as the reader goes on past the word`() {
         val on = take(*stuck, time(1700), place(2, 1, 4), Heard.Place(WordAt(2, 1, 4), WordAt(2, 2, 1)))
