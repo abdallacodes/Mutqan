@@ -26,6 +26,9 @@ class Sheikh(private val ids: WordIds, private val stops: (Int) -> Boolean, priv
      */
     data class Prove(val due: Int, val on: Int = 0) : Act
 
+    /** [again] went wrong, but the reader has gone back before it already: he lets them. */
+    data class Let(val again: Int) : Act
+
     /** The word there is trouble with, 0 when there is none. */
     var place = 0
         private set
@@ -46,11 +49,23 @@ class Sheikh(private val ids: WordIds, private val stops: (Int) -> Boolean, priv
             if (place != 0 && (place in take.read || turns > 0) && take.at > place && ids.count(place + 1..take.at) >= THROUGH) settle()
         }
         if (take.strays != before.strays) {
-            return if (isAt(take.due) && take.strayedTo in place + 1..place + READS_ON) Prove(place, take.strayedTo) else failed(take.due, time, AWAY)
+            val due = take.due
+            val on = take.strayedTo
+            if (isAt(due) && on in place + 1..place + READS_ON) return Prove(place, on)
+            // Not far ahead: they left words out, or the listener did not hear them.
+            if (on <= due || ids.count(due until on) > AHEAD) return failed(due, time, AWAY)
+            settle()
+            place = due
+            return Prove(due, on)
         }
         val mark = take.newsSince(before)
         if (mark != null && mark.kind.isSlip) {
             val word = mark.firstWordId
+            if (mark.kind != ReviewKind.EXTRA && take.isBackBefore(word)) {
+                if (!isAt(word)) settle()
+                place = word
+                return Let(word)
+            }
             // They go on from where they had stopped at the knock, without the word.
             if (mark.kind == ReviewKind.MISSED && isAt(word) && failed > 0) return Prove(place)
             return if (mark.kind == ReviewKind.EXTRA || word <= take.at && ids.count(word..take.at) > LATE) Knock(1) else failed(word, time, 1)
@@ -183,6 +198,8 @@ class Sheikh(private val ids: WordIds, private val stops: (Int) -> Boolean, priv
         private const val LATE = 12
         /** So many words after the word due the reader is reading on, further away they are elsewhere. */
         private const val READS_ON = 60
+        /** Up to so many words further on they have left words out, and are not elsewhere. */
+        private const val AHEAD = 20
         /** Up to so many words of a verse are its opening; and so many words, at the most, lead to a word. */
         private const val OPENING = 3
         private const val LEAD = 10

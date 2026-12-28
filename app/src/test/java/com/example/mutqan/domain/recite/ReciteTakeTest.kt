@@ -643,6 +643,82 @@ class ReciteTakeTest {
     }
 
     @Test
+    fun `with a sheikh the place never moves on over words that were not said`() {
+        val before = held(place(1, 1, 1, 5))
+        for ((from, to) in listOf(WordAt(1, 1, 9) to WordAt(1, 2, 4), WordAt(1, 2, 3) to WordAt(1, 2, 8))) {
+            val t = before.hear(Heard.Place(from, to))
+            assertEquals("nor as they go on there", 5, t.hear(Heard.Place(from, WordAt(to.surah, to.ayah, to.word + 1))).at)
+            assertEquals("$from", 5, t.at)
+            assertEquals("$from", 6, t.due)
+            assertEquals("$from", 1, t.strays)
+            assertEquals("$from", tens.of(from), t.strayedTo)
+            assertEquals("nothing there is shown", before.read, t.read)
+        }
+    }
+
+    @Test
+    fun `without a sheikh the reader is still followed over a gap, which is marked`() {
+        val t = ReciteTake(tens).hear(place(1, 1, 1, 5)).hear(Heard.Place(WordAt(1, 1, 9), WordAt(1, 2, 4))).hear(Heard.Place(WordAt(1, 1, 9), WordAt(1, 2, 5)))
+        assertEquals(16, t.at)
+        assertEquals(0, t.strays)
+        assertFalse(7 in t.read)
+    }
+
+    @Test
+    fun `who says shown words again is followed there, and come to the word due they are at the place reached`() {
+        for (stays in listOf(false, true)) {
+            val t = ReciteTake(tens, stays = stays).hear(place(1, 1, 1, 8))
+            assertEquals("nothing is said again yet", 0, t.here)
+            assertEquals("one word alone may only sound like it", 0, t.hear(place(1, 1, 4)).here)
+            assertEquals("a verse's first word is enough", 1, t.hear(place(1, 1, 1)).here)
+            val again = t.hear(place(1, 1, 3, 4))
+            assertEquals(4, again.here)
+            assertEquals("all stays shown", t.read, again.read)
+            assertTrue(again.review.isEmpty())
+            assertEquals(6, again.hear(place(1, 1, 3, 6)).here)
+            val on = again.hear(place(1, 1, 3, 6)).hear(place(1, 1, 3, 8)).hear(place(1, 1, 3, 9))
+            assertEquals(0, on.here)
+            assertEquals(9, on.at)
+            assertEquals("they are not elsewhere", t.moves, on.moves)
+            assertTrue(on.review.isEmpty())
+        }
+    }
+
+    @Test
+    fun `it knows that the reader has gone back before a word already`() {
+        val t = held(place(1, 1, 1, 8))
+        assertFalse(t.isBackBefore(7))
+        assertTrue(t.hear(place(1, 1, 3, 4)).isBackBefore(7))
+        assertFalse("they have come to it", t.hear(place(1, 1, 3, 6)).isBackBefore(7))
+    }
+
+    @Test
+    fun `a word to be said again may be come to from up to three verses before it`() {
+        // The words of the fifth verse are all that is known of them: 45 to 54.
+        for (ayah in 2..5) {
+            val t = ReciteTake(tens, cue = 45..48, stays = true).hear(place(1, 5, 1, 7)).backTo(49)
+            val words = if (ayah == 5) 4 else 10
+            val back = (2..words).fold(t) { b, word -> b.hear(place(1, ayah, 1, word)) }
+            assertEquals("from verse $ayah", 0, back.strays)
+            assertEquals("from verse $ayah", tens.of(WordAt(1, ayah, words)), back.at)
+            assertEquals("the word is due still", 49, back.due)
+            assertTrue("from verse $ayah", back.review.isEmpty())
+        }
+        // On the way there a word that is not heard does not matter, but the one due is not passed over.
+        val way = ReciteTake(tens, cue = 45..48, stays = true).hear(place(1, 5, 1, 7)).backTo(49).hear(place(1, 4, 1, 4)).hear(place(1, 4, 6, 8))
+        assertEquals(0, way.strays)
+        assertEquals(tens.of(WordAt(1, 4, 8)), way.at)
+        assertEquals(49, way.due)
+        assertFalse(49 in way.hear(place(1, 5, 1, 4)).read)
+        val over = way.hear(place(1, 5, 1, 4)).hear(place(1, 5, 6, 10))
+        assertEquals("without it they have gone on", 1, over.strays)
+        assertEquals(49, over.due)
+
+        val far = ReciteTake(tens, cue = 45..48, stays = true).hear(place(1, 5, 1, 7)).backTo(49).hear(place(1, 1, 1, 6)).hear(place(1, 1, 1, 7))
+        assertEquals("the first verse is too far", 48, far.at)
+    }
+
+    @Test
     fun `until some words in a row were heard the reader may still be found elsewhere`() {
         val t = held(place(1, 1, 1, 2), place(1, 7, 3, 9))
         assertEquals(0, t.strays)
@@ -695,8 +771,8 @@ class ReciteTakeTest {
     fun `what they said while it was still being recited to them is not held against them`() {
         val told = held(place(1, 1, 1, 5)).backTo(6, given = 10).begunAlready()
         assertTrue("of the word due only the end was heard", told.hear(place(1, 1, 1, 7)).hear(doubt(WordAt(1, 1, 6))).review.isEmpty())
-        val on = told.hear(place(1, 2, 8, 9)).hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED))
-        assertEquals("they were far on already", 20, on.at)
+        val on = told.hear(place(1, 2, 4, 6)).hear(doubt(WordAt(1, 1, 6), ReviewKind.MISSED))
+        assertEquals("they were a little on already", 17, on.at)
         assertEquals(0, on.strays)
         assertTrue(on.review.isEmpty())
     }

@@ -73,6 +73,12 @@ class LessonTest {
             for (word in words) if (!ids.isMarker(word)) repeat(5) { hear(Sound(if (it == 0) word else 0)) }
         }
 
+        /** A voice in which no word is heard: the end of a long one, or a hum. */
+        fun drawl(seconds: Double) = apply {
+            deaf = false
+            repeat((seconds * 10).toInt()) { hear(Sound()) }
+        }
+
         fun hush(seconds: Double) = apply {
             deaf = false
             repeat((seconds * 10).toInt()) { hear(Sound(voice = false)) }
@@ -136,6 +142,73 @@ class LessonTest {
         assertEquals(16, reader.place)
         reader.hush(4.0).say(16..30).end()
         assertEquals(listOf(ReviewKind.PROMPTED to 16), reader.log.places().map { it.item.kind to it.item.firstWordId })
+    }
+
+    @Test
+    fun `at one who leaves out half a verse he knocks once, and the place does not move`() {
+        for (on in listOf(20, 23, 30)) {
+            val reader = Reader().say(1..15).say(on..on + 5)
+            assertEquals("from $on", listOf(knock(16)), reader.acts)
+            assertEquals("from $on", 15, reader.take.at)
+            assertEquals("from $on", 16, reader.place)
+            assertFalse("nothing there is shown", on in reader.take.read)
+            reader.hush(1.0).say(12..50).end()
+            assertEquals("from $on", 1, reader.acts.size)
+            assertEquals("from $on", 50, reader.take.at)
+        }
+    }
+
+    @Test
+    fun `after a knock they may begin as far back as they like, with a pause or without`() {
+        for (from in listOf(48, 47, 45, 40, 34, 23, 12)) for (pause in listOf(0.0, 0.3, 1.0)) {
+            val reader = Reader().say(1..48).say(50..51)
+            assertEquals(listOf(knock(49)), reader.acts)
+            reader.hush(pause).say(from..80).end()
+            assertEquals("from $from after $pause", listOf(knock(49)), reader.acts)
+            assertEquals("from $from after $pause", 80, reader.take.at)
+            assertTrue("from $from after $pause", 49 in reader.take.read)
+            assertEquals("from $from after $pause", listOf(49 to true), reader.log.places().map { it.item.firstWordId to it.putRight })
+        }
+    }
+
+    @Test
+    fun `one who still ends a long word after a knock is given the time for it`() {
+        val reader = Reader().say(1..15).say(17..18).drawl(4.5).say(13..40).end()
+        assertEquals(listOf(knock(16)), reader.acts)
+        assertEquals(40, reader.take.at)
+        assertTrue(16 in reader.take.read)
+    }
+
+    @Test
+    fun `at one who goes back by themselves he does not knock`() {
+        val reader = Reader().say(1..15).say(17..17).say(12..40).end()
+        assertEquals(emptyList<Any>(), reader.acts.filter { it !is Sheikh.Let })
+        assertEquals(40, reader.take.at)
+        assertTrue(16 in reader.take.read)
+        assertEquals(listOf(16 to true), reader.log.places().map { it.item.firstWordId to it.putRight })
+    }
+
+    @Test
+    fun `one who repeats verses is followed there, and nothing is held against them`() {
+        val reader = Reader().say(1..40).say(12..20)
+        assertEquals(20, reader.take.here.takeIf { it != 0 } ?: reader.take.at)
+        assertTrue("all stays shown", reader.take.read.containsAll((1..40).toList()))
+        reader.say(21..60).end()
+        assertEquals(emptyList<Any>(), reader.acts)
+        assertEquals(60, reader.take.at)
+        assertEquals(emptyList<Any>(), reader.log.places())
+    }
+
+    @Test
+    fun `the last of his own voice does not move the place`() {
+        val told = Reader().say(1..15).hush(9.0)
+        assertEquals(Sheikh.Recite(12..21, due = 16), told.acts.last())
+        told.say(listOf(21)).hush(1.0)
+        assertEquals(15, told.take.at)
+        assertEquals(16, told.take.due)
+        told.say(16..40).end()
+        assertEquals(2, told.acts.size)
+        assertEquals(40, told.take.at)
     }
 
     @Test
