@@ -167,11 +167,12 @@ data class ReciteUiState(
     /** A word has been heard; of a passage, one after those that were shown. */
     val begun: Boolean get() = take != null && take.at > (part?.cue?.last ?: 0)
 
-    /** The word to mark as the place reached; until [part] is begun, its first. */
+    /** The word to mark as the place reached, or the one said again of those before it; until [part] is begun, its first. */
     val hereWord: Int
         get() = when {
             !listening || phase == RecitePhase.BETWEEN -> 0
             from != 0 && !begun -> part?.from ?: 0
+            take != null && take.here != 0 -> take.here
             covered -> take?.at ?: 0
             else -> take?.saying ?: 0
         }

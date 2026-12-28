@@ -54,7 +54,8 @@ import androidx.compose.ui.graphics.luminance
  * in [shownWords] (those heard as the page is recited). The words in [reviewWords] are to be looked at again: they are marked
  * with [reviewTint], whether shown or still covered, those also in [unsureWords] paler. The words in [promptedWords], which the
  * reader asked for, are marked with [promptTint]. While the page is recited the bar of [hereWord], the word being said,
- * stands out in the colour [placeTint]; where nothing is uncovered the bars of [saidWords] take that colour too, paler.
+ * stands out in the colour [placeTint], or when that word is shown already and said again, the colour lies behind it, paler;
+ * where nothing is uncovered the bars of [saidWords] take that colour too, paler.
  */
 class PageCover(
     val revealedAyahs: Set<Int>,
@@ -325,6 +326,20 @@ private fun PageCanvas(
             }
         }
 
+        if (cover != null && cover.hereWord != 0) {
+            for (placed in g.lines) {
+                for (word in placed.words) {
+                    if (word.wordId != cover.hereWord || cover.hides(word.ayahId, word.wordId)) continue
+                    drawRoundRect(
+                        color        = cover.placeTint.copy(alpha = HERE_SHOWN_ALPHA),
+                        topLeft      = Offset(word.x, placed.centerY - g.lineHeight * 0.44f),
+                        size         = Size(word.width, g.lineHeight * 0.88f),
+                        cornerRadius = CornerRadius(g.lineHeight * 0.12f)
+                    )
+                }
+            }
+        }
+
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
             for (placed in g.lines) {
@@ -395,6 +410,9 @@ private const val BASMALLAH_INK = 0.65f
 private const val COVER_BAR = 0.34f
 private const val HERE_BAR = 0.62f
 private const val SAID_BAR_ALPHA = 0.45f
+
+/** How strong the colour is behind a word that is shown and said again: it is read through it. */
+private const val HERE_SHOWN_ALPHA = 0.24f
 
 /** How much of the review tint a word has that is not surely one to look at. */
 private const val UNSURE_SHARE = 0.5f
