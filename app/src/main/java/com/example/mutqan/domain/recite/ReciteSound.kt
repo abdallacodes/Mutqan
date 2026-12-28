@@ -10,15 +10,26 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ln
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 /** The sound of a recitation, a tenth of a second at a time, as the listener takes it: 16 kHz, one channel. Never stored. */
-object ReciteSound {
+object ReciteSound : Pieces<FloatArray> {
     const val RATE = 16_000
     private const val PIECE = RATE / 10
     private const val WAV_HEADER = 44
+    private const val HUSH = 0.0006f
 
     /** Debug builds set it, to try the page with a recording (a 16 kHz mono 16-bit WAV) where there is no one to recite. */
     @Volatile var recording: File? = null
+
+    override fun loud(piece: FloatArray): Float {
+        var sum = 0f
+        for (x in piece) sum += x * x
+        return if (piece.isEmpty()) 0f else sqrt(sum / piece.size)
+    }
+
+    /** Never quite nothing: that is what no microphone gives. */
+    override fun hush(piece: FloatArray) = FloatArray(piece.size) { (Random.nextFloat() - 0.5f) * HUSH }
 
     /** Gives the sound to [send] until [on] is false. It blocks the thread it is called on. */
     suspend fun listen(on: () -> Boolean, send: (FloatArray) -> Unit) {
@@ -84,11 +95,7 @@ class VoiceMeter {
     var level = 0f
         private set
 
-    fun hear(pcm: FloatArray): Heard.Time {
-        var sum = 0f
-        for (x in pcm) sum += x * x
-        return hear(if (pcm.isEmpty()) 0f else sqrt(sum / pcm.size), pcm.size)
-    }
+    fun hear(pcm: FloatArray): Heard.Time = hear(ReciteSound.loud(pcm), pcm.size)
 
     /** A piece of sound of [size] samples that is so [loud] on the average. */
     internal fun hear(loud: Float, size: Int): Heard.Time {
@@ -136,4 +143,65 @@ class VoiceMeter {
         /** The sign goes up to 20 dB over the room, or to the loudest of late when that is more. */
         private const val LEVELS = 10f
     }
+}
+
+/**
+ * Tells others who recite or talk nearby from the reader, by how loud they are. They are further from the phone: someone two metres
+ * away is 12 dB or more quieter, while of the words of good reciters hardly one in a hundred is quieter than usual by 10. Only while
+ * the reader pauses can they be told apart. A reader who goes on in a low voice looks the same, so it is a hint and no more.
+ */
+object Nearby {
+    /** Which of the pieces of sound, each so [loud], the reader pauses in; null when nobody else is heard there from piece [since] on. */
+    fun pausesIn(loud: FloatArray, since: Int = 0): BooleanArray? {
+        if (loud.size < ENOUGH) return null
+        val usual = loud.sortedArray()[loud.size * 9 / 10]
+        val least = usual * LEAST
+        val pauses = BooleanArray(loud.size)
+        var others = 0
+        var from = 0
+        while (from < loud.size) {
+            var to = from
+            // One piece alone that is a little louder does not end it.
+            while (to < loud.size && (loud[to] < least || to > from && loud[to] < usual * OVER && loud.getOrElse(to + 1) { 0f } < least)) to++
+            if (to - from >= PAUSE) for (i in from + TAIL until if (to == loud.size) to else to - BEFORE) {
+                pauses[i] = true
+                if (i >= since && loud[i] > STILL && loud[i] > usual * AUDIBLE) others++
+            }
+            from = maxOf(to, from + 1)
+        }
+        return if (others >= HEARD) pauses else null
+    }
+
+    /**
+     * The piece of sound with which the reader begins again after the first breath from piece [since] on; null when there was none,
+     * or it is not the reader who is heard since, or not for long enough to tell.
+     */
+    fun breathIn(loud: List<Float>, since: Int): Int? {
+        if (loud.size < ENOUGH) return null
+        val usual = loud.sorted()[loud.size * 9 / 10]
+        var quiet = 0
+        for (i in since until loud.size) {
+            if (loud[i] < usual * BREATH) quiet++
+            else if (quiet >= BREATH_PIECES) return i.takeIf { loud.drop(i).count { it >= usual * LEAST } >= OWN }
+            else quiet = 0
+        }
+        return null
+    }
+
+    private const val ENOUGH = 20
+    /** -14 dB: so quiet for so long is a breath, and not a letter that stops the voice. */
+    private const val BREATH = 0.2f
+    private const val BREATH_PIECES = 3
+    private const val OWN = 10
+    /** -10 dB and -7 dB. */
+    private const val LEAST = 0.32f
+    private const val OVER = 0.45f
+    /** -26 dB: quieter than this it is the reader's own voice dying away, or the room. */
+    private const val AUDIBLE = 0.05f
+    private const val STILL = 0.0008f
+    /** In pieces of a tenth of a second: a pause; the reader's own voice after a word and before the next; and what is enough of others. */
+    private const val PAUSE = 5
+    private const val TAIL = 1
+    private const val BEFORE = 1
+    private const val HEARD = 8
 }

@@ -804,6 +804,23 @@ class ReciteTakeTest {
         assertTrue(heard("شaيءiن", "نaفسi").sure)
     }
 
+    @Test
+    fun `who has gone back and goes on through shown words after a breath is followed`() {
+        for (stays in listOf(false, true)) {
+            val back = ReciteTake(tens, stays = stays).hear(place(1, 1, 1, 10)).hear(place(1, 1, 1, 4))
+            assertEquals(4, back.at)
+            assertEquals("said over a word", 6, back.hear(place(1, 1, 4, 6)).at)
+            assertEquals("or not", 6, back.hear(place(1, 1, 5, 6)).at)
+        }
+    }
+
+    @Test
+    fun `what the new listening is not sure of before the word due stays shown`() {
+        val t = held(place(1, 1, 1, 8)).backTo(6).hear(place(1, 1, 3, 5, withdrawn = listOf(WordAt(1, 1, 2))))
+        assertTrue(2 in t.read)
+        assertEquals(6, t.due)
+    }
+
     // As [tens], but the third verse and the fourth begin with the same four words.
     private val alike = WordIds(
         IntArray(21) { if (it == 0) 0 else if (it <= 10) 1 else 2 }, IntArray(22) { if (it == 0) 0 else 11 * (it - 1) + 1 },

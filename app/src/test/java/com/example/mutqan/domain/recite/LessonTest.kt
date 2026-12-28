@@ -11,17 +11,28 @@ class LessonTest {
     // Two surahs of ten verses of ten words, each with its number after it: verse n begins with the word 11 * (n - 1) + 1.
     private val ids = WordIds(IntArray(21) { if (it == 0) 0 else if (it <= 10) 1 else 2 }, IntArray(22) { if (it == 0) 0 else 11 * (it - 1) + 1 })
 
-    /** A tenth of a second. [word]: the word that begins in it, 0 for none; [voice]: whether anything is said. */
-    private data class Sound(val word: Int = 0, val voice: Boolean = true)
+    /** A tenth of a second. [word]: the word that begins in it, 0 for none; [voice]: whether anything is said, and how [loud]. */
+    private data class Sound(val word: Int = 0, val voice: Boolean = true, val loud: Float = if (voice) 0.1f else 0f)
 
-    /** Says of a word left out that it is so once the second after it is heard; of one [misheard] too. */
-    private inner class Listener(private val misheard: Set<Int>, private val name: Int) : Ear<Sound> {
+    private object Sounds : Pieces<Sound> {
+        override fun loud(piece: Sound) = piece.loud
+        override fun hush(piece: Sound) = Sound(voice = false)
+    }
+
+    /**
+     * Says of a word left out that it is so once the second after it is heard; of one [misheard] too. When a word is said again after
+     * the word [losesAt], it hears no more of them than that the next one is not right.
+     */
+    private inner class Listener(private val misheard: Set<Int>, private val name: Int, private val losesAt: Int = 0) : Ear<Sound> {
         private var first = 0
         private var last = 0
         private var missed = 0
+        private var lost = false
 
         override suspend fun hear(piece: Sound): List<Heard> {
             val word = piece.word
+            if (losesAt != 0 && last == losesAt && word in 1..losesAt) lost = true
+            if (lost) return if (word <= losesAt + 1) emptyList() else listOf(Heard.Doubt("$name/lost", ReviewKind.OTHER, at(losesAt + 1), sure = true, over = false))
             if (word == 0 || word in misheard) return emptyList()
             val out = ArrayList<Heard>()
             if (last == 0 || word != ids.after(last)) {
@@ -41,12 +52,12 @@ class LessonTest {
 
     private fun at(word: Int): WordAt = ids.ayahOf(word).let { ayah -> WordAt(if (ayah <= 10) 1 else 2, (ayah - 1) % 10 + 1, word - ids.firstOf(ayah) + 1) }
 
-    /** [misheard]: words that the first listening does not hear though they are said. */
-    private inner class Reader(misheard: Set<Int> = emptySet()) {
+    /** [misheard]: words that the first listening does not hear though they are said; [losesAt]: it loses who says these again. */
+    private inner class Reader(misheard: Set<Int> = emptySet(), losesAt: Int = 0) {
         private val sheikh = Sheikh(ids, stops = { false })
         val log = ReciteLog(ids)
         private var ears = 1
-        private val lesson = Lesson(ids, sheikh, ReciteTake(ids, stays = true), Listener(misheard, 0), { Listener(emptySet(), ears++) }, log)
+        private val lesson = Lesson(ids, sheikh, ReciteTake(ids, stays = true), Listener(misheard, 0, losesAt), { Listener(emptySet(), ears++) }, log, Sounds)
         private var ms = 0L
         private var voiced = 0L
         private var quiet = 0L
@@ -77,6 +88,12 @@ class LessonTest {
         fun drawl(seconds: Double) = apply {
             deaf = false
             repeat((seconds * 10).toInt()) { hear(Sound()) }
+        }
+
+        /** Somebody else says [words], farther from the phone, while the reader pauses. Nobody begins at once when another ends. */
+        fun others(words: Iterable<Int>) = apply {
+            deaf = false
+            for (word in words) repeat(5) { hear(Sound(if (it == 2) word else 0, loud = 0.02f)) }
         }
 
         fun hush(seconds: Double) = apply {
@@ -252,5 +269,39 @@ class LessonTest {
         assertEquals(reader.acts.toString(), 2, reader.acts.count { it is Sheikh.Recite })
         reader.say(19..40).end()
         assertEquals(40, reader.take.at)
+    }
+
+    @Test
+    fun `what others say while the reader pauses is not held against the reader`() {
+        val reader = Reader().say(1..15).others(89..95).say(16..40).end()
+        assertEquals(emptyList<Any>(), reader.acts)
+        assertEquals(40, reader.take.at)
+        assertFalse(89 in reader.take.read)
+        assertEquals(emptyList<Any>(), reader.log.places())
+    }
+
+    @Test
+    fun `a mistake after others were heard is still one`() {
+        val murmur = List(5) { 0 }
+        val reader = Reader().say(1..15).others(murmur).say(17..18)
+        assertEquals(listOf(knock(16)), reader.acts)
+        assertEquals(16, reader.take.due)
+    }
+
+    @Test
+    fun `who says the last words again after a breath is found when the listener has lost them`() {
+        for (from in listOf(15, 14)) {
+            val reader = Reader(losesAt = 15).say(1..15).hush(0.5).say(from..40).end()
+            assertEquals("from $from", emptyList<Any>(), reader.acts)
+            assertEquals("from $from", 40, reader.take.at)
+            assertEquals("from $from", emptyList<Any>(), reader.log.places())
+        }
+    }
+
+    @Test
+    fun `a word left out after a breath is still one`() {
+        val reader = Reader().say(1..15).hush(0.5).say(14..15).say(17..18)
+        assertEquals(listOf(knock(16)), reader.acts)
+        assertEquals(listOf(16), reader.log.places().map { it.item.firstWordId })
     }
 }

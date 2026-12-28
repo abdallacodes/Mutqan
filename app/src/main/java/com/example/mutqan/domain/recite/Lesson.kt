@@ -9,6 +9,13 @@ interface Ear<P> {
     suspend fun close()
 }
 
+/** What a [Lesson] is to know of the pieces of sound. */
+interface Pieces<P> {
+    fun loud(piece: P): Float
+    /** As long as [piece], with nobody in it. */
+    fun hush(piece: P): P
+}
+
 /**
  * A recitation with a [Sheikh]: it hears the reader through an [Ear], and lets him decide after each piece of sound.
  *
@@ -22,6 +29,10 @@ interface Ear<P> {
  *
  * While he recites nothing is listened to. What is heard right after may be the last of his own voice, or a reader who had begun
  * already ([Ending]).
+ *
+ * Others nearby are heard too, most of all while the reader pauses, and the listener takes their words for the reader's. So before he
+ * acts on a mistake after such a pause it is listened to once more without them ([isNone]). And who says the last words again after a
+ * breath may be lost by the listener; then another one looks for them too ([isAfterBreath]).
  */
 class Lesson<P>(
     private val ids: WordIds,
@@ -30,13 +41,15 @@ class Lesson<P>(
     private var ear: Ear<P>,
     /** Begins a listening from a verse on, by its id. */
     private val listen: suspend (ayahId: Int) -> Ear<P>,
-    private val log: ReciteLog
+    private val log: ReciteLog,
+    /** Null: that others are heard is not looked into. */
+    private val sounds: Pieces<P>? = null
 ) {
     var take = take
         private set
     /** The surah [ear] listens to, by one of its words. */
     private var surah = 0
-    private var tape = Tape<P>()
+    private var tape = Tape()
     private var waiting: Waiting? = null
     /** The verse a new [ear] is to listen from. It is given what was recited before only once he has made himself heard, since that takes a while. */
     private var opening = 0
@@ -48,12 +61,34 @@ class Lesson<P>(
     private var ending: Ending<P>? = null
     /** The place last heard by the listening that goes on, or by the one before the knock. */
     private var place: Heard.Place? = null
+    /** What is listened to is only a trial: nothing of it is noted. */
+    private var trial = false
     /** The last place in what a new listening was given of old. */
     private var ready: Heard.Place? = null
 
     /** The first try at a word that went wrong: what was [heard], and whether the listener was [sure] of it then. [told]: the word has been recited to them since. */
     private class Trouble<P>(val due: Int, val sure: Boolean, val told: Boolean = false) {
         var heard: List<P>? = null
+    }
+
+    /** What a listening has come to, to go on from there. */
+    private inner class Line {
+        val ear = this@Lesson.ear
+        val take = this@Lesson.take
+        private val tape = this@Lesson.tape
+        private val place = this@Lesson.place
+        private val surah = this@Lesson.surah
+        private val held = HashMap(this@Lesson.held)
+
+        fun goOn() {
+            this@Lesson.ear = ear
+            this@Lesson.take = take
+            this@Lesson.tape = tape
+            this@Lesson.place = place
+            this@Lesson.surah = surah
+            this@Lesson.held.clear()
+            this@Lesson.held += held
+        }
     }
 
     /** [BACK]: the reader has gone back since, and is on the way to the word. */
@@ -69,7 +104,7 @@ class Lesson<P>(
      * The recitation as it was before a knock, to go back to if the word had been said. Until the reader pauses the same [ear]
      * hears them on, since it is the one that can tell at once that they have gone back.
      */
-    private inner class Waiting(val ear: Ear<P>, val take: ReciteTake, val tape: Tape<P>, var since: Long) {
+    private inner class Waiting(val ear: Ear<P>, val take: ReciteTake, val tape: Tape, var since: Long) {
         val pending = ArrayList<P>()
         /** What [ear] said to each of these. */
         val said = ArrayList<List<Heard>>()
@@ -84,7 +119,7 @@ class Lesson<P>(
         /** What they read on with has been listened to, and was not enough to tell. */
         var unclear = false
 
-        fun heard(due: Int): List<P> = tape.from(startOf(due)) + pending
+        fun heard(due: Int): List<P> = tape.fromVerse(startOf(due)) + pending
 
         /** He has knocked once more. */
         fun again(time: Heard.Time) {
@@ -127,7 +162,7 @@ class Lesson<P>(
                     last = place
                     continue
                 }
-                if (from !in ids.versesBefore(due, BACK_VERSES)..due || !ids.isSameSurah(from, due)) continue
+                if (from !in ids.versesBefore(due, BACK_VERSES)..due || !ids.isSameSurah(from, due) || place.off > MISHEARD) continue
                 if (from != back) {
                     back = from
                     backAt = pieces
@@ -151,7 +186,7 @@ class Lesson<P>(
         } else {
             if (!wait.paused && isBack(wait, piece, time)) {
                 step(time)
-                return done(sheikh.hear(before, take, time), time)
+                return decide(before, time)
             }
             wait.beginning += piece
             if (wait.beginning.size > BEGINNING) wait.beginning.removeFirst()
@@ -171,7 +206,87 @@ class Lesson<P>(
                 return readsOn(wait, time)
             }
         }
-        return done(sheikh.hear(before, take, time), time)
+        return decide(before, time)
+    }
+
+    private suspend fun decide(before: ReciteTake, time: Heard.Time): Sheikh.Act? {
+        val word = wrongSince(before)
+        val well = word != 0 && (isNone(before, word) || isAfterBreath(before, word))
+        if (well) {
+            log.cleared(word)
+            log.follow(take)
+        }
+        return done(sheikh.hear(if (well) take else before, take, time.copy(quietMs = maxOf(time.quietMs, tape.pausedMs()))), time)
+    }
+
+    /** The word where something has just gone wrong since [before], or which was due when the reader went elsewhere; 0 when neither, or when it is not to be looked into. */
+    private fun wrongSince(before: ReciteTake): Int {
+        if (sounds == null || waiting != null || opening != 0) return 0
+        val word = if (take.strays != before.strays || take.moves != before.moves) before.due
+            else take.newsSince(before)?.takeIf { it.kind.isSlip }?.firstWordId ?: 0
+        val said = ids.before(word)
+        return if (word != 0 && said in before.read && ids.isSameSurah(said, word)) word else 0
+    }
+
+    /**
+     * Whether what has just gone wrong at [word] since [before], or took the reader elsewhere, was no mistake of theirs. Others may
+     * have been heard while they paused: without these there is nothing wrong in what was heard since the word before. Then it goes on
+     * from there, as if nothing had been.
+     */
+    private suspend fun isNone(before: ReciteTake, word: Int): Boolean {
+        val said = ids.before(word)
+        val alone = tape.alone(since = said) ?: return false
+        // What they are to say again has to fit as well as it must without this.
+        val from = before.backTo(word).let { if (sheikh.place == 0) it.letGo() else it }
+        return isWell(from, word, alone.until(said), alone.after(said))
+    }
+
+    /**
+     * Who stops for breath says the last word or a few again before going on, and there the listener often loses them. So what was
+     * heard after the breath is listened to once more as if they had not said these before it, and whether they said [word] then. But
+     * not while they are to say a word again: they could be found after that one.
+     */
+    private suspend fun isAfterBreath(before: ReciteTake, word: Int): Boolean {
+        if (sheikh.place != 0) return false
+        val last = ids.before(word)
+        val breath = tape.breathAfter(last) ?: return false
+        var again = last
+        repeat(BREATH_WORDS) {
+            val said = ids.before(again)
+            if (said !in before.read || !ids.isSameSurah(said, word) || !tape.has(said)) return false
+            if (isWell(before.backTo(again).letGo(), again, tape.until(said, whole = true), tape.from(breath)) { it.at >= word }) return true
+            again = said
+        }
+        return false
+    }
+
+    /**
+     * Listens anew: the last of what was recited before is [given], and then come [pieces], with which it goes on from the take [from],
+     * where [word] is due. When all is well in these, and it [isEnough], this listening is the one that goes on; otherwise all is as it was.
+     */
+    private suspend fun isWell(from: ReciteTake, word: Int, given: Tape, pieces: List<P>, isEnough: (ReciteTake) -> Boolean = { true }): Boolean {
+        val old = Line()
+        var isIt = false
+        try {
+            trial = true
+            take = from
+            tape = given
+            opening = startOf(word)
+            surah = word
+            ready(GIVEN)
+            push(pieces)
+            isIt = take.isWellSince(from) && isEnough(take)
+        } finally {
+            trial = false
+            val other = if (isIt) old.ear else ear
+            // Also when the page is closed in the middle of it: the one that goes on is closed with the lesson.
+            if (!isIt) {
+                opening = 0
+                old.goOn()
+            }
+            if (other !== ear) other.close()
+        }
+        return isIt
     }
 
     /** Whether with [piece] the reader is heard to have gone back since the knock; then the new listening goes on with what they said from there. */
@@ -206,9 +321,11 @@ class Lesson<P>(
         waiting = null
         wait.ear.close()
         keep(wait)
-        for ((one, said) in wait.seen) {
+        for ((i, heard) in wait.seen.withIndex()) {
+            val (one, said) = heard
             tape.add(one)
-            said.forEach(::heard)
+            // Before they went back they were still reading on: that is not to be taken for the word due.
+            if (i + 1 >= wait.turnSeen.backAt) said.forEach(::heard) else said.forEach { if (it is Heard.Doubt) old += it.id }
         }
         return true
     }
@@ -242,18 +359,21 @@ class Lesson<P>(
     }
 
     /** Makes ready to listen again after what he did last, which can be done while he recites. Otherwise the next [hear] does it. */
-    suspend fun ready() {
+    suspend fun ready() = ready(given = Int.MAX_VALUE)
+
+    /** [given]: so many pieces at the most of what was recited before. */
+    private suspend fun ready(given: Int) {
         if (opening == 0) return
-        val new = listen(opening)
+        val pieces = tape.fromVerse(opening).takeLast(given)
+        ear = listen(opening)
+        opening = 0
         ready = null
-        for (piece in tape.from(opening)) for (heard in new.hear(piece)) when (heard) {
+        for (piece in pieces) for (heard in ear.hear(piece)) when (heard) {
             is Heard.Doubt -> old += heard.id
             is Heard.Place -> ready = heard
             is Heard.Time -> Unit
         }
         ready?.let { take = take.afresh(it) }
-        ear = new
-        opening = 0
     }
 
     /** The word that is due is shown, where it could not be recited. */
@@ -353,7 +473,7 @@ class Lesson<P>(
     private suspend fun isSaid(due: Int, on: Int): Boolean {
         val trouble = trouble?.takeIf { isNear(it.due, due) }
         val through = on > due && ids.count(due until on) > MISSES
-        if (trouble?.sure != true && listenAgain(due, tape.from(startOf(due)), through) == Verdict.SAID) return true
+        if (trouble?.sure != true && listenAgain(due, tape.fromVerse(startOf(due)), through) == Verdict.SAID) return true
         return trouble?.heard?.let { listenAgain(due, it + tape.since(), through) } == Verdict.SAID
     }
 
@@ -436,15 +556,16 @@ class Lesson<P>(
 
     private fun step(heard: Heard) {
         if (heard is Heard.Doubt) {
-            log.hear(heard)
+            if (!trial) log.hear(heard)
             if (heard.sure) held[heard.id] = ids.of(heard.at) else held -= heard.id
         }
         if (heard is Heard.Place) place = heard
         val new = take.hear(heard)
         if (new === take && heard !is Heard.Doubt) return
-        if (new.at != take.at) tape.mark(new.at)
+        // Where the place was only put right, the word had been said before.
+        if (new.at != take.at && (heard !is Heard.Place || ids.of(heard.to) == new.at)) tape.mark(new.at)
         take = new
-        log.follow(new)
+        if (!trial) log.follow(new)
     }
 
     /** An ear listens to one surah. The next one is given the last moments, so that its first words are not lost. */
@@ -464,8 +585,10 @@ class Lesson<P>(
     }
 
     /** The last moments that were recited, and when each word was reached. */
-    private inner class Tape<P> {
+    private inner class Tape {
         private var pieces = ArrayList<P>()
+        /** How loud each of them is, when that is to be known. */
+        private var louds = ArrayList<Float>()
         private val marks = HashMap<Int, Int>()
         /** How many pieces were forgotten. */
         private var gone = 0
@@ -474,37 +597,79 @@ class Lesson<P>(
 
         fun add(piece: P) {
             pieces += piece
+            sounds?.let { louds += it.loud(piece) }
             if (pieces.size < 2 * LENGTH) return
             gone += pieces.size - LENGTH
             pieces = ArrayList(pieces.takeLast(LENGTH))
+            louds = ArrayList(louds.takeLast(LENGTH))
             marks.values.removeAll { it < gone }
         }
 
-        fun mark(word: Int) { marks[word] = gone + pieces.size }
+        /** How many pieces there have been. */
+        val size: Int get() = gone + pieces.size
+
+        fun mark(word: Int) { marks[word] = size }
+
+        /** When [word] was reached; the listener may name some words at once, and then these are taken to have been as long as each other. */
+        private fun reached(word: Int): Int? = marks[word] ?: run {
+            val last = generateSequence(ids.before(word)) { ids.before(it) }.take(MISSES).firstOrNull { it in marks } ?: return null
+            val next = generateSequence(ids.after(word)) { ids.after(it) }.take(MISSES).firstOrNull { it in marks } ?: return null
+            val from = marks.getValue(last)
+            val to = marks.getValue(next)
+            if (to < from) null else from + (to - from) * ids.count(last + 1..word) / ids.count(last + 1..next)
+        }
+
+        fun has(word: Int): Boolean = reached(word)?.let { it > gone } == true
 
         fun last(count: Int): List<P> = pieces.takeLast(count)
 
         fun since(): List<P> = pieces.drop(maxOf(0, kept - gone))
 
+        /** Where the reader began again after the first breath since [word] was heard; null when that is not to be told. */
+        fun breathAfter(word: Int): Int? = marks[word]?.let { Nearby.breathIn(louds, since = maxOf(0, it - gone - NAMED)) }?.let { gone + it }
+
+        fun from(piece: Int): List<P> = pieces.drop(piece - gone - 1)
+
         /** From a moment before the first word of verse [ayahId] on. */
-        fun from(ayahId: Int): List<P> {
+        fun fromVerse(ayahId: Int): List<P> {
             val first = (marks[ids.firstOf(ayahId)] ?: gone) - gone - BEFORE
             return pieces.subList(first.coerceIn(maxOf(0, pieces.size - LENGTH), pieces.size), pieces.size).toList()
         }
 
-        /** As it was once [word] had been said. */
-        fun until(word: Int): Tape<P> {
-            val end = (marks[word]?.let { it - gone + AFTER } ?: 0).coerceIn(0, pieces.size)
-            val out = Tape<P>()
+        /** As it was once [word] had been said; [whole]: to its end, which is known when the next one was heard too. */
+        fun until(word: Int, whole: Boolean = false): Tape {
+            val next = if (whole) reached(ids.after(word))?.let { it - gone - NAMED } else null
+            val end = maxOf(endOf(if (whole) reached(word) else marks[word]) ?: 0, next ?: 0)
+            val out = Tape()
             out.gone = gone
             out.kept = gone + end
             out.pieces = ArrayList(pieces.subList(0, end))
+            out.louds = ArrayList(louds.take(end))
             out.marks += marks.filterValues { it <= gone + end }
             return out
         }
+
+        private fun endOf(mark: Int?): Int? = mark?.let { (it - gone + AFTER).coerceIn(0, pieces.size) }
+
+        fun after(word: Int): List<P> = pieces.drop(endOf(marks[word]) ?: 0)
+
+        /** The same with nobody in the pauses of the reader; null when no others were heard there after the word [since]. */
+        fun alone(since: Int): Tape? {
+            val pauses = Nearby.pausesIn(louds.toFloatArray(), since = endOf(marks[since]) ?: return null) ?: return null
+            val out = Tape()
+            out.gone = gone
+            out.kept = kept
+            pieces.zip(pauses.asList()) { piece, isPause -> out.add(if (isPause && sounds != null) sounds.hush(piece) else piece) }
+            out.marks += marks
+            return out
+        }
+
+        /** For how long the reader has paused while others were heard. */
+        fun pausedMs(): Long = Nearby.pausesIn(louds.toFloatArray())?.let { pauses -> pauses.reversed().takeWhile { it }.size * PIECE_MS } ?: 0L
     }
 
     private companion object {
+        const val PIECE_MS = 100L
         const val PAUSE_MS = 500L
         const val KNOCK_MS = 700L
         /** Without a pause for so long after a knock, the reader reads on. */
@@ -516,6 +681,8 @@ class Lesson<P>(
         const val LOOKS = 30
         /** Up to this share of the sounds off, a place is heard clearly. */
         const val CLEAR = 0.12
+        /** And from this share on it is a guess. */
+        const val MISHEARD = 0.3
         /** In tenths of a second: how soon after he ended a voice must be one that was there before, and for how long at the most it is his echo. */
         const val ENDING = 3
         const val ECHO = 7
@@ -524,9 +691,14 @@ class Lesson<P>(
         /** In tenths of a second: what is heard of a word before the meter calls it a voice; and the sound kept, 20 to 40 seconds. */
         const val BEGINNING = 4
         const val LENGTH = 200
+        /** Up to so many words said again after a breath are looked for. */
+        const val BREATH_WORDS = 2
+        /** So much of what was recited before is enough for a trial to find the place. The whole verse takes seconds. */
+        const val GIVEN = 80
         /** A word is named a moment after it begins, and ends a moment after that. */
         const val BEFORE = 12
         const val AFTER = 2
+        const val NAMED = 6
         const val NEXT_SURAH = 50
         const val OPENING = 3
         /** The listener places the same slip a word or two aside from one time to the next. */

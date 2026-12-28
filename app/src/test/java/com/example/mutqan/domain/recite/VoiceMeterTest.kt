@@ -1,6 +1,7 @@
 package com.example.mutqan.domain.recite
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,5 +59,24 @@ class VoiceMeterTest {
     private companion object {
         const val STILL = 0.0001f
         const val HUM = 0.004f
+    }
+
+    private fun loud(vararg parts: Pair<Float, Int>) = parts.flatMap { (loud, pieces) -> List(pieces) { loud } }
+
+    @Test
+    fun `others are told from the reader only while the reader pauses`() {
+        val pauses = Nearby.pausesIn(loud(0.1f to 20, 0.02f to 20, 0.1f to 5).toFloatArray())
+        assertEquals("the end of a word and the beginning of the next are the reader's", (21..38).toList(), pauses!!.indices.filter { pauses[it] })
+        assertNull("nobody is heard", Nearby.pausesIn(loud(0.1f to 20, 0f to 20, 0.1f to 5).toFloatArray()))
+        assertNull("as loud as the reader", Nearby.pausesIn(loud(0.1f to 20, 0.06f to 20, 0.1f to 5).toFloatArray()))
+        assertNull("that was before", Nearby.pausesIn(loud(0.1f to 20, 0.02f to 20, 0.1f to 5).toFloatArray(), since = 40))
+    }
+
+    @Test
+    fun `a breath is over when the reader's voice begins again`() {
+        assertEquals(25, Nearby.breathIn(loud(0.1f to 20, 0f to 5, 0.1f to 12, 0f to 4, 0.1f to 12), since = 10))
+        assertNull("a letter that stops the voice is none", Nearby.breathIn(loud(0.1f to 20, 0f to 2, 0.1f to 20), since = 10))
+        assertNull("too little was said since", Nearby.breathIn(loud(0.1f to 20, 0f to 5, 0.1f to 5), since = 10))
+        assertNull("it is somebody else", Nearby.breathIn(loud(0.1f to 30, 0f to 5, 0.025f to 20), since = 10))
     }
 }

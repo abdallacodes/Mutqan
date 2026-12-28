@@ -675,7 +675,7 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
         val sheikh = Sheikh(ids, stops::contains, voice.wholeVerses)
         var part = 0
         suspend fun ear(ayahId: Int) = SessionEar(session(quran.ayahIndex.surahOf(ayahId), quran.ayahIndex.ayahOf(ayahId)), part++)
-        suspend fun lesson(first: Int) = Lesson(ids, sheikh, of.take, ear(first), ::ear, of.log)
+        suspend fun lesson(first: Int) = Lesson(ids, sheikh, of.take, ear(first), ::ear, of.log, ReciteSound)
         var lesson = lesson(of.first.id)
         var stopped: ReciteStop? = null
         val fetching = launch { fetchVoice(of, voice) }
