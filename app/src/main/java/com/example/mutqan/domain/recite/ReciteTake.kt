@@ -6,9 +6,9 @@ data class WordAt(val surah: Int, val ayah: Int, val word: Int)
 /**
  * Our Mushaf's word ids for the listener's words. Both arrays go by verse id (0 is unused); [firstWord] has one entry more,
  * where a verse after the last would begin. The ids run on through the whole Quran, and a verse's number marker has one too,
- * after its last word.
+ * after its last word. [openings]: which verses begin alike.
  */
-class WordIds(private val surahOf: IntArray, private val firstWord: IntArray) {
+class WordIds(private val surahOf: IntArray, private val firstWord: IntArray, val openings: Openings = Openings { emptyList() }) {
     private val firstAyah = IntArray(SURAHS + 2).also { first ->
         for (id in surahOf.size - 1 downTo 1) first[surahOf[id]] = id
     }
@@ -310,7 +310,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
 
     /**
      * [own]: not the listener's, but a gap seen here, first at [since] (null until told), which counts once it has [stood] for
-     * [GAP_MS]. [tinted]: something else had been heard at its first word, so that one was tinted already.
+     * [GAP_MS]. [tinted]: something else had been heard at its first word, so that one was tinted already. [open]: the listener
+     * is sure of it, but they may be saying another verse again ([maybeAgain]); that has shown by [ALIKE_MS] after [since].
      */
     private data class Doubted(
         val kind: ReviewKind,
@@ -319,7 +320,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val own: Boolean = false,
         val since: Long? = null,
         val stood: Boolean = false,
-        val tinted: Boolean = false
+        val tinted: Boolean = false,
+        val open: Boolean = false
     ) {
         val shows: Boolean get() = sure || stood || tinted
         val certainty: Certainty get() = if (sure) Certainty.SURE else if (stood) Certainty.LIKELY else Certainty.PASSING
@@ -565,6 +567,10 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         val to = ids.of(place.to)
         if (start == 0 || to < start) return this
         if (now.closed != 0) return if (goesOn(to, place.off)) with(now.copy(closed = 0)).reach(place) else this
+        val none = now.doubts.filterValues { it.open && ids.ayahOf(it.word) != ids.ayahOf(to) }.keys
+        if (none.isNotEmpty()) return with(now.copy(doubts = now.doubts - none, past = now.past + none)).reach(place, settled)
+        parted(start, to)?.let { return it.reach(place, settled) }
+        sayingAgain(to)?.let { return with(now.copy(here = it, waits = null, held = null, slip = null, place = start to to, voice = now.voice.takeIf { now.place == start to to })) }
         if (now.rest != null) {
             val goesOn = if (at == 0) start !in read && ids.before(start) !in read else start in now.stretch..ids.after(at)
             if (!goesOn) return this
@@ -655,6 +661,61 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         return with((if (gap == 0 && !leads) on.moved(from) else on).copy(read = shown + told + (from..end), doubts = left, past = now.past + (noted.keys - left.keys), stretch = from))
     }
 
+    /**
+     * The verse they seemed to have begun was another that begins alike, now that the two part: one they had said and say again,
+     * so that nothing of this one was said; or one further on, and then this one was said up to there. Null when it is not so.
+     */
+    private fun parted(start: Int, to: Int): ReciteTake? {
+        if (at == 0 || !now.must.isEmpty()) return null
+        val begun = ids.ayahOf(at)
+        val other = ids.ayahOf(start)
+        if (other == begun || ids.ayahOf(to) != other || !ids.isSameSurah(at, start) || start - ids.firstOf(other) > BESIDE) return null
+        val first = ids.firstOf(begun)
+        val shared = ids.openings.shared(begun, other).words
+        // The listener may take the word at which they part for the one it expects.
+        if (shared == 0 || at > first + shared || ids.lastOf(begun) in read) return null
+        val again = other < begun
+        val last = if (again) ids.before(first) else first + shared - 1
+        if (at <= last || again && (last !in read || start !in read)) return null
+        val none = now.doubts.filterValues { it.word in first..first + shared }.keys
+        return with(
+            now.copy(
+                read = read - (last + 1..at).filter { ids.ayahOf(it) == begun }.toSet(), at = last, doubts = now.doubts - none, past = now.past + none,
+                held = null, strayed = false, slip = null, saying = 0, sayingSince = null
+            )
+        )
+    }
+
+    /**
+     * The verse before that of [word] which begins almost the same, when something else heard at [word] may be that one's opening:
+     * then they say it again, and it is no mistake. 0 when there is none, or they have gone on past where the two part.
+     */
+    private fun maybeAgain(word: Int): Int {
+        if (word == 0 || !now.must.isEmpty()) return 0
+        val verse = ids.ayahOf(word)
+        val first = ids.firstOf(verse)
+        val come = now.place?.second?.takeIf { ids.ayahOf(it) == verse } ?: at
+        if (at != ids.before(first) && ids.ayahOf(at) != verse) return 0
+        return (verse - 1 downTo maxOf(1, verse - RUN_UP_VERSES)).firstOrNull { other ->
+            ids.firstOf(other) in read && ids.isSameSurah(ids.firstOf(other), first) &&
+                ids.openings.shared(verse, other).let { it.odd != 0 && come <= first + it.words && word - first + 1 in it.odd - BESIDE..it.odd + BESIDE }
+        } ?: 0
+    }
+
+    /**
+     * The word they are saying of a verse before, when they are heard to come to the word [to] of one that begins almost the
+     * same, and the listener is sure that it is not quite that. Null when it is not so, or they are past where the two part.
+     */
+    private fun sayingAgain(to: Int): Int? {
+        val verse = ids.ayahOf(to)
+        val open = now.doubts.values.firstOrNull { it.open && ids.ayahOf(it.word) == verse } ?: return null
+        val other = maybeAgain(open.word).takeIf { it != 0 } ?: return null
+        val shared = ids.openings.shared(verse, other).words
+        val word = to - ids.firstOf(verse)
+        if (word > shared) return null
+        return ids.firstOf(other) + (word + ids.openings.shared(other, verse).words - shared).coerceAtLeast(0)
+    }
+
     /** So far back a reader may begin, to come to the word due: from the verse before its own, or a few words. */
     private fun runUp(): Int = minOf(ids.fromVerseBefore(due), due - RUN_UP)
 
@@ -730,7 +791,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
             } else this
         }
         val sureBefore = now.doubts[d.id]?.sure == true
-        val doubted = Doubted(d.kind, word, d.sure || left || sureBefore)
+        val open = (d.sure || left) && !sureBefore && maybeAgain(word) != 0
+        val doubted = Doubted(d.kind, word, (d.sure || left || sureBefore) && !open, since = now.doubts[d.id]?.since.takeIf { open }, open = open)
         return with(
             now.copy(
                 read = if (sureBefore) read else unopened(read, doubted, now.stretch),
@@ -835,7 +897,7 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         }
         val stood = slip?.since?.let { time.ms - it } ?: 0
         val stuck = time.voicedMs - voice >= STUCK_MS
-        val wait = if (ids.isFirst(ids.after(at))) SLIP_VERSE_MS else SLIP_MS
+        val wait = if (slip?.doubt != null && maybeAgain(slip.word) != 0) ALIKE_MS else if (ids.isFirst(ids.after(at))) SLIP_VERSE_MS else SLIP_MS
         val due = (if (stood >= wait || stuck) slipped() else null) ?: return this
         // Who has gone back to come to the word again is not found at once, and until then it is not known what they say:
         // unless they are heard at that word, or the listener itself has its doubt about it.
@@ -845,12 +907,21 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
         return with(now.copy(slip = due.copy(shown = true, sure = sure), saying = 0, sayingSince = null))
     }
 
-    /** A gap seen here counts once the listener has had the time to say that there is none. */
+    /**
+     * A gap seen here counts once the listener has had the time to say that there is none. And what it is sure of, but may only
+     * be another verse said again, once they have gone on past that, or it has had the time to show.
+     */
     private fun stood(time: Heard.Time): ReciteTake {
-        val new = now.doubts.filterValues { it.own && !it.stood }
-        val changed = new.filterValues { it.since == null || time.ms - it.since >= GAP_MS }
-        if (changed.isEmpty()) return this
-        return with(now.copy(doubts = now.doubts + changed.mapValues { (_, d) -> if (d.since == null) d.copy(since = time.ms) else d.copy(stood = true) }))
+        val new = now.doubts.filterValues { it.own && !it.stood || it.open }
+        val changed = new.mapNotNull { (id, d) ->
+            when {
+                d.open && maybeAgain(d.word) == 0 -> id to d.copy(sure = true, open = false)
+                d.since == null -> id to d.copy(since = time.ms)
+                d.open -> if (time.ms - d.since >= ALIKE_MS) id to d.copy(sure = true, open = false) else null
+                else -> if (time.ms - d.since >= GAP_MS) id to d.copy(stood = true) else null
+            }
+        }
+        return if (changed.isEmpty()) this else with(now.copy(doubts = now.doubts + changed))
     }
 
     /** Silent with one word of the verse left, the reader takes it for finished, or said the last word unheard. */
@@ -923,6 +994,8 @@ class ReciteTake private constructor(private val ids: WordIds, private val now: 
          */
         const val SLIP_MS = 700L
         const val SLIP_VERSE_MS = 3_000L
+        /** And longer where the verse begins almost like another: from there to where 67:16 and 17 part a slow reciter needs 5.4 seconds. */
+        const val ALIKE_MS = 8_000L
         /** How long it must stand to be told and kept. A gap waits longer, for the listener to think better of its own doubt there. */
         const val SURE_MS = 2_000L
         const val UNFOUND_MS = 4_000L

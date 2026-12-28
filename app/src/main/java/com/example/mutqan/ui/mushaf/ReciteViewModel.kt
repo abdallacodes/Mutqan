@@ -21,6 +21,7 @@ import com.example.mutqan.domain.recite.ReciteKnock
 import com.example.mutqan.domain.recite.Lesson
 import com.example.mutqan.domain.recite.Mistake
 import com.example.mutqan.domain.recite.NotedPlace
+import com.example.mutqan.domain.recite.Openings
 import com.example.mutqan.domain.recite.RecitationsRepository
 import com.example.mutqan.domain.recite.ReciteLog
 import com.example.mutqan.domain.recite.ReciteOutcome
@@ -33,6 +34,7 @@ import com.example.mutqan.domain.recite.Sheikh
 import com.example.mutqan.domain.recite.VoiceMeter
 import com.example.mutqan.domain.recite.WordAt
 import com.example.mutqan.domain.recite.WordIds
+import com.example.mutqan.quran.ArabicNormalization
 import com.example.mutqan.quran.QuranAyah
 import com.example.mutqan.quran.QuranRepository
 import dev.tilawa.Passage
@@ -927,9 +929,13 @@ class ReciteViewModel(app: Application) : AndroidViewModel(app) {
             val index = quran.ayahIndex
             // After the last verse's words comes its number marker.
             val end = first.last() + (quran.ayahById(first.size)?.wordsCount ?: 1) + 1
+            val begins = quran.hafsOfAllAyahs().map { words ->
+                words.take(Openings.LONGEST).joinToString(" ", transform = ArabicNormalization::normalizeForSearch)
+            }
             WordIds(
                 surahOf = IntArray(first.size + 1) { if (it == 0) 0 else index.surahOf(it) },
-                firstWord = IntArray(first.size + 2) { if (it == 0) 0 else if (it <= first.size) first[it - 1] else end }
+                firstWord = IntArray(first.size + 2) { if (it == 0) 0 else if (it <= first.size) first[it - 1] else end },
+                openings = Openings { begins[it - 1].split(' ') }
             ).also { cachedIds = it }
         }
     }

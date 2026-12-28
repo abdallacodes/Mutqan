@@ -803,4 +803,35 @@ class ReciteTakeTest {
         assertFalse(heard("شaيءiن", "شaيءi").sure)
         assertTrue(heard("شaيءiن", "نaفسi").sure)
     }
+
+    // As [tens], but the third verse and the fourth begin with the same four words.
+    private val alike = WordIds(
+        IntArray(21) { if (it == 0) 0 else if (it <= 10) 1 else 2 }, IntArray(22) { if (it == 0) 0 else 11 * (it - 1) + 1 },
+        Openings { ayah -> (1..10).map { if (ayah in 3..4 && it <= 4) "same$it" else "${'a' + ayah}$it" } }
+    )
+
+    @Test
+    fun `who says a verse again that begins as the next one has not begun the next one`() {
+        for (stays in listOf(false, true)) {
+            val said = (1..3).fold(ReciteTake(alike, stays = stays)) { t, ayah -> t.hear(place(1, ayah, 1, 10)) }
+            val open = said.hear(place(1, 4, 1, 4))
+            assertEquals("nobody can tell them apart yet", 37, open.at)
+            val again = open.hear(place(1, 3, 1, 5))
+            assertEquals("they are followed there", 27, again.at)
+            assertEquals(28, again.due)
+            assertEquals("nothing of the fourth is shown", said.read, again.read)
+            assertTrue(again.review.isEmpty())
+            assertEquals(said.moves, again.moves)
+            assertEquals(0, again.strays)
+        }
+    }
+
+    @Test
+    fun `who leaves out a verse that begins as the next one is due where the two part`() {
+        val said = (1..2).fold(ReciteTake(alike, stays = true)) { t, ayah -> t.hear(place(1, ayah, 1, 10)) }
+        val t = said.hear(place(1, 3, 1, 5)).hear(place(1, 4, 1, 6))
+        assertEquals(27, t.due)
+        assertFalse(27 in t.read)
+        assertEquals(1, t.strays)
+    }
 }
